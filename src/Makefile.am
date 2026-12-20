@@ -167,7 +167,6 @@ BITCOIN_CORE_H = \
   optional.h \
   outputtype.h \
   policy/feerate.h \
-  policy/fees.h \
   policy/policy.h \
   policy/settings.h \
   pow.h \
@@ -210,7 +209,6 @@ BITCOIN_CORE_H = \
   util/bip32.h \
   util/bytevectorhash.h \
   util/error.h \
-  util/fees.h \
   util/system.h \
   util/memory.h \
   util/moneystr.h \
@@ -293,7 +291,6 @@ libbitcoin_server_a_SOURCES = \
   node/psbt.cpp \
   node/transaction.cpp \
   noui.cpp \
-  policy/fees.cpp \
   policy/settings.cpp \
   pow.cpp \
   rest.cpp \
@@ -371,19 +368,14 @@ crypto_libbitcoin_crypto_base_a_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 crypto_libbitcoin_crypto_base_a_SOURCES = \
   crypto/aes.cpp \
   crypto/aes.h \
-  crypto/chacha_poly_aead.h \
-  crypto/chacha_poly_aead.cpp \
-  crypto/chacha20.h \
-  crypto/chacha20.cpp \
   crypto/common.h \
+  crypto/rc4ok.h \
   crypto/hkdf_sha256_32.cpp \
   crypto/hkdf_sha256_32.h \
   crypto/hmac_sha256.cpp \
   crypto/hmac_sha256.h \
   crypto/hmac_sha512.cpp \
   crypto/hmac_sha512.h \
-  crypto/poly1305.h \
-  crypto/poly1305.cpp \
   crypto/ripemd160.cpp \
   crypto/ripemd160.h \
   crypto/sha1.cpp \
@@ -515,7 +507,6 @@ libbitcoin_util_a_SOURCES = \
   util/bip32.cpp \
   util/bytevectorhash.cpp \
   util/error.cpp \
-  util/fees.cpp \
   util/system.cpp \
   util/moneystr.cpp \
   util/threadnames.cpp \

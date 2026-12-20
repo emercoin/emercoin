@@ -18,7 +18,6 @@
 #include <flatfile.h>
 #include <hash.h>
 #include <index/txindex.h>
-#include <policy/fees.h>
 #include <policy/policy.h>
 #include <policy/settings.h>
 #include <pow.h>
@@ -138,8 +137,7 @@ arith_uint256 nMinimumChainTrust;
 
 CFeeRate minRelayTxFee = CFeeRate(DEFAULT_MIN_RELAY_TX_FEE);
 
-CBlockPolicyEstimator feeEstimator;
-CTxMemPool mempool(&feeEstimator);
+CTxMemPool mempool;
 
 /** Constant stuff for coinbase transactions we create: */
 CScript COINBASE_FLAGS;
@@ -348,18 +346,6 @@ static void LimitMempoolSize(CTxMemPool& pool, size_t limit, unsigned long age)
     pool.TrimToSize(limit, &vNoSpendsRemaining);
     for (const COutPoint& removed : vNoSpendsRemaining)
         ::ChainstateActive().CoinsTip().Uncache(removed);
-}
-
-static bool IsCurrentForFeeEstimation() EXCLUSIVE_LOCKS_REQUIRED(cs_main)
-{
-    AssertLockHeld(cs_main);
-    if (::ChainstateActive().IsInitialBlockDownload())
-        return false;
-    if (::ChainActive().Tip()->GetBlockTime() < (GetTime() - MAX_FEE_ESTIMATION_TIP_AGE))
-        return false;
-    if (::ChainActive().Height() < pindexBestHeader->nHeight - 1)
-        return false;
-    return true;
 }
 
 /* Make mempool consistent after a reorg, by re-adding or recursively erasing
@@ -820,14 +806,8 @@ bool MemPoolAccept::Finalize(ATMPArgs& args, Workspace& ws)
     CTxMemPool::setEntries& setAncestors = ws.m_ancestors;
     std::unique_ptr<CTxMemPoolEntry>& entry = ws.m_entry;
 
-    // This transaction should only count for fee estimation if:
-    // - it's not being re-added during a reorg which bypasses typical mempool fee limits
-    // - the node is not behind
-    // - the transaction is not dependent on any other transactions in the mempool
-    bool validForFeeEstimation = !bypass_limits && IsCurrentForFeeEstimation() && m_pool.HasNoInputsOf(tx);
-
     // Store transaction in memory
-    m_pool.addUnchecked(*entry, setAncestors, validForFeeEstimation);
+    m_pool.addUnchecked(*entry, setAncestors);
 
     // trim mempool and check if tx was trimmed
     if (!bypass_limits) {
@@ -1173,9 +1153,7 @@ bool CChainState::IsInitialBlockDownload() const
     const int     nBlocksPerSec = 600000 / (5 * 60); // Optimistic assume, 5min for 600K chain
     const int64_t nUsecInSec    = 1000000LL;
     int64_t now = GetTimeMicros();
-    // regtest: no back-off; a fresh chain starts at a years-old genesis, which would keep the
-    // node in IBD (ignoring getheaders) for minutes after it has mined recent blocks
-    if(now < nextChecktime && Params().NetworkIDString() != "regtest")
+    if(now < nextChecktime)
         return true; // timio is not elapsed from previous full check
     nextChecktime = now;
     do {
@@ -1188,14 +1166,20 @@ bool CChainState::IsInitialBlockDownload() const
         break;
       }
       int64_t tdepth = now - nUsecInSec * (nMaxTipAge + m_chain.Tip()->GetBlockTime());
+      // Race of the physical clock against the downloaded blocks: one drop per each full check
+      rc4ok_addentropy(tdepth);
       if(tdepth > 0) {
         nextChecktime += tdepth / 600 / nBlocksPerSec;
         break;
       }
-      rc4ok_addentropy(tdepth);
       nextChecktime = 0; // Initial download ends
       LogPrintf("Leaving InitialBlockDownload (m_NextCheckTime set to 0)\n");
     } while(false);
+
+    // regtest: no back-off; a fresh chain starts at a years-old genesis, which would keep the
+    // node in IBD (ignoring getheaders) for minutes after it has mined recent blocks
+    if(nextChecktime > now && Params().NetworkIDString() == "regtest")
+      nextChecktime = now;
 
     m_NextCheckTime.store(nextChecktime, std::memory_order_relaxed);
     return !!nextChecktime;
@@ -2246,6 +2230,7 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
     if (!control.Wait())
         return state.Invalid(ValidationInvalidReason::CONSENSUS, error("%s: CheckQueue failed", __func__), REJECT_INVALID, "block-validation-failed");
     int64_t nTime4 = GetTimeMicros(); nTimeVerify += nTime4 - nTime2;
+    rc4ok_addentropy(nTime4 - nTimeStart); // emercoin: block check time: caches, disk, verify threads
     LogPrint(BCLog::BENCH, "    - Verify %u txins: %.2fms (%.3fms/txin) [%.2fs (%.2fms/blk)]\n", nInputs - 1, MILLI * (nTime4 - nTime2), nInputs <= 1 ? 0 : MILLI * (nTime4 - nTime2) / (nInputs-1), nTimeVerify * MICRO, nTimeVerify * MILLI / nBlocksTotal);
 
     if (fJustCheck)
@@ -2645,7 +2630,7 @@ bool CChainState::ConnectTip(CValidationState& state, const CChainParams& chainp
     int64_t nTime5 = GetTimeMicros(); nTimeChainState += nTime5 - nTime4;
     LogPrint(BCLog::BENCH, "  - Writing chainstate: %.2fms [%.2fs (%.2fms/blk)]\n", (nTime5 - nTime4) * MILLI, nTimeChainState * MICRO, nTimeChainState * MILLI / nBlocksTotal);
     // Remove conflicting transactions from the mempool.;
-    mempool.removeForBlock(blockConnecting.vtx, pindexNew->nHeight);
+    mempool.removeForBlock(blockConnecting.vtx);
     disconnectpool.removeForBlock(blockConnecting.vtx);
     // Update m_chain & related variables.
     m_chain.SetTip(pindexNew);
@@ -4209,6 +4194,12 @@ FILE* OpenBlockFile(const FlatFilePos &pos, bool fReadOnly) {
     return BlockFileSeq().Open(pos, fReadOnly);
 }
 
+static FlatFileCache g_block_files(BlockFileSeq);
+
+FlatFileHandle OpenBlockFileShared(const FlatFilePos &pos) {
+    return g_block_files.Open(pos);
+}
+
 /** Open an undo file (rev?????.dat) */
 static FILE* OpenUndoFile(const FlatFilePos &pos, bool fReadOnly) {
     return UndoFileSeq().Open(pos, fReadOnly);
@@ -4762,6 +4753,7 @@ void UnloadBlockIndex()
     setDirtyBlockIndex.clear();
     setDirtyFileInfo.clear();
     fHavePruned = false;
+    g_block_files.CloseUnused(); // emercoin: unit tests change the datadir
 
     ::ChainstateActive().UnloadBlockIndex();
 }
@@ -5366,11 +5358,11 @@ bool GetEmc7POSReward(const CTransaction& tx, const CCoinsViewCache &view, CAmou
         CDiskTxPos postx;
         CTransactionRef txPrev;
         if (g_txindex->FindTxPosition(prevout.hash, postx)) {
-            CAutoFile file(OpenBlockFile(postx, true), SER_DISK, CLIENT_VERSION);
+            FlatFileReader file(OpenBlockFileShared(postx), postx.nPos, SER_DISK, CLIENT_VERSION);
             CBlockHeader header;
             try {
                 file >> header;
-                fseek(file.Get(), postx.nTxOffset, SEEK_CUR);
+                file.ignore(postx.nTxOffset);
                 file >> txPrev;
             } catch (std::exception &e) {
                 return error("%s() : deserialize or I/O error in GetCoinAge()", __PRETTY_FUNCTION__);
