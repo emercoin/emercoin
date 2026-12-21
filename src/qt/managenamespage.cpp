@@ -13,6 +13,7 @@
 #include <qt/DiplomaWidget.h>
 #include <qt/InfoCardsWidget.h>
 #include <qt/ManageSslPage.h>
+#include <qt/ManageFvPage.h>
 
 #include <namecoin.h>
 #include <ui_interface.h>
@@ -117,6 +118,7 @@ ManageNamesPage::ManageNamesPage(QWidget *parent) :
 	connect(ui->btnDpo, &QPushButton::clicked, this, &ManageNamesPage::onManageDpoClicked);
 	connect(ui->btnTrustedDiploma, &QPushButton::clicked, this, &ManageNamesPage::onTrustedDiplomaClicked);
 	connect(ui->btnSsl, &QPushButton::clicked, this, &ManageNamesPage::onSslClicked);
+	connect(ui->btnFv, &QPushButton::clicked, this, &ManageNamesPage::onFvClicked);
 	connect(ui->btnInfoCard, &QPushButton::clicked, this, &ManageNamesPage::onInfoCardClicked);
 	connect(ui->registerName, &QLineEdit::textChanged, this, &ManageNamesPage::showNameAvailable);
 
@@ -164,6 +166,7 @@ ManageNamesPage::ManageNamesPage(QWidget *parent) :
         ui->btnDpo->setVisible(false);
         ui->btnTrustedDiploma->setVisible(false);
         ui->btnSsl->setVisible(false);
+        ui->btnFv->setVisible(false);
         ui->hSpacerToolbar->changeSize(0, 0);
     }
 
@@ -223,6 +226,15 @@ void ManageNamesPage::onSslClicked() {
 		return;//nothing to copy: keep what the user has already typed
 	setDisplayedName(dlg.name());
 	setDisplayedValue(value);
+}
+void ManageNamesPage::onFvClicked() {
+    ManageFvPage dlg(walletModel, this);
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+    ui->txTypeSelector->setCurrentText(dlg.isUpdate() ? STR_NAME_UPDATE : STR_NAME_NEW);
+    ui->registerValue->setEnabled(true); // an imported binary value disables it
+    setDisplayedName(dlg.name());
+    setDisplayedValue(dlg.value());
 }
 void ManageNamesPage::onInfoCardClicked() {
 	InfoCardsWidget dlg(this);

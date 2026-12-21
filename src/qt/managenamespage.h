@@ -86,6 +86,7 @@ private Q_SLOTS:
 	void onManageDpoClicked();
 	void onTrustedDiplomaClicked();
 	void onSslClicked();
+	void onFvClicked();
 	void onInfoCardClicked();
     void on_registerAddress_editingFinished();
 

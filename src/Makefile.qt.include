@@ -144,6 +144,8 @@ BITCOIN_QT_H = \
   qt/EnumerDialog.h \
   qt/OpenSslConfigWriter.h \
   qt/ManageSslPage.h \
+  qt/FileValidator.h \
+  qt/ManageFvPage.h \
   qt/OpenSslExecutable.h \
   qt/ShellImitation.h \
   qt/TableView.h \
@@ -363,6 +365,8 @@ BITCOIN_QT_WALLET_CPP = \
   qt/CertLogger.cpp \
   qt/EnumerDialog.cpp \
   qt/ManageSslPage.cpp \
+  qt/FileValidator.cpp \
+  qt/ManageFvPage.cpp \
   qt/OpenSslConfigWriter.cpp \
   qt/OpenSslExecutable.cpp \
   qt/ShellImitation.cpp \

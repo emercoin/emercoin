@@ -86,6 +86,20 @@
       </widget>
      </item>
      <item>
+      <widget class="QPushButton" name="btnFv">
+       <property name="toolTip">
+        <string>File Validator: check who has signed a file, or sign it</string>
+       </property>
+       <property name="text">
+        <string>FV</string>
+       </property>
+       <property name="icon">
+        <iconset resource="../bitcoin.qrc">
+         <normaloff>:/icons/synced</normaloff>:/icons/synced</iconset>
+       </property>
+      </widget>
+     </item>
+     <item>
       <widget class="QPushButton" name="btnInfoCard">
        <property name="toolTip">
         <string>Trusted Diploma</string>
