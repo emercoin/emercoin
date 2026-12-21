@@ -9,8 +9,6 @@
 #include <qt/NameCoinStrings.h>
 #include <qt/csvmodelwriter.h>
 #include <qt/ManageDnsPage.h>
-#include <qt/DocNotarWidget.h>
-#include <qt/DiplomaWidget.h>
 #include <qt/InfoCardsWidget.h>
 #include <qt/ManageSslPage.h>
 #include <qt/ManageFvPage.h>
@@ -115,8 +113,6 @@ ManageNamesPage::ManageNamesPage(QWidget *parent) :
     ui->setupUi(this);
 
     connect(ui->btnManageDomains, &QPushButton::clicked, this, &ManageNamesPage::onManageDomainsClicked);
-	connect(ui->btnDpo, &QPushButton::clicked, this, &ManageNamesPage::onManageDpoClicked);
-	connect(ui->btnTrustedDiploma, &QPushButton::clicked, this, &ManageNamesPage::onTrustedDiplomaClicked);
 	connect(ui->btnSsl, &QPushButton::clicked, this, &ManageNamesPage::onSslClicked);
 	connect(ui->btnFv, &QPushButton::clicked, this, &ManageNamesPage::onFvClicked);
 	connect(ui->btnInfoCard, &QPushButton::clicked, this, &ManageNamesPage::onInfoCardClicked);
@@ -163,8 +159,6 @@ ManageNamesPage::ManageNamesPage(QWidget *parent) :
     if (!gArgs.GetBoolArg("-nameservices", DEFAULT_NAMESERVICES)) {
         ui->labelPrepareRecords->setVisible(false);
         ui->btnManageDomains->setVisible(false);
-        ui->btnDpo->setVisible(false);
-        ui->btnTrustedDiploma->setVisible(false);
         ui->btnSsl->setVisible(false);
         ui->btnFv->setVisible(false);
         ui->hSpacerToolbar->changeSize(0, 0);
@@ -199,20 +193,6 @@ ManageNamesPage::~ManageNamesPage()
 
 void ManageNamesPage::onManageDomainsClicked() {
     ManageDnsPage dlg(walletModel, this);
-	if(dlg.exec()==QDialog::Accepted) {
-		setDisplayedName(dlg.name());
-		setDisplayedValue(dlg.value());
-	}
-}
-void ManageNamesPage::onManageDpoClicked() {
-    DocNotarWidget dlg(walletModel, this);
-	if(dlg.exec()==QDialog::Accepted) {
-		setDisplayedName(dlg.name());
-		setDisplayedValue(dlg.value());
-	}
-}
-void ManageNamesPage::onTrustedDiplomaClicked() {
-    DiplomaWidget dlg(walletModel, this);
 	if(dlg.exec()==QDialog::Accepted) {
 		setDisplayedName(dlg.name());
 		setDisplayedValue(dlg.value());

@@ -150,20 +150,10 @@ BITCOIN_QT_H = \
   qt/ShellImitation.h \
   qt/TableView.h \
   qt/NameCoinStrings.h \
-  qt/DiplomaWidget.h \
-  qt/RegisterDiplomaWidget.h \
-  qt/RegisterUniversityWidget.h \
-  qt/NameEqValueTextEdit.h \
   qt/PhoneNumberLineEdit.h \
   qt/ValidatorToLabel.h \
   qt/EmailLineEdit.h \
   qt/EmailValidator.h \
-  qt/DpoCreateRecordWidget.h \
-  qt/DpoCreateRootWidget.h \
-  qt/DpoRegisterDocWidget.h \
-  qt/DocNotarWidget.h \
-  qt/YearSpinBox.h \
-  qt/DpoUseCaseScheme.h \
   qt/RandPayRequest.h \
   qt/NameValueLineEdits.h \
   qt/SelectableLineEdit.h \
@@ -298,9 +288,6 @@ RES_ICONS = \
   qt/res/icons/warning.png \
   qt/res/icons/tx_nameop.png \
   qt/res/icons/warning.png \
-  qt/res/icons/DPO-16.png \
-  qt/res/icons/DPO-32.png \
-  qt/res/icons/DPO_use_case_2.png \
   qt/res/icons/Emercoin-48.jpg \
   qt/res/icons/EmerDNS-128.png \
   qt/res/icons/EmerDNS-16.png \
@@ -312,9 +299,6 @@ RES_ICONS = \
   qt/res/icons/Enumer-32.png \
   qt/res/icons/InfoCard-16.png \
   qt/res/icons/InfoCard-32.png \
-  qt/res/icons/Trusted-diploma-16-monochrome.png \
-  qt/res/icons/TrustedDiploma-16.png \
-  qt/res/icons/TrustedDiploma-32.png \
   qt/res/icons/splash.png
 
 
@@ -357,7 +341,6 @@ BITCOIN_QT_WALLET_CPP = \
   qt/ManageDnsPage.cpp \
   qt/ConfigFile.cpp \
   qt/Settings.cpp \
-  qt/DiplomaWidget.cpp \
   qt/QNameCoin.cpp \
   qt/NameCoinStrings.cpp \
   qt/CertTableModel.cpp \
@@ -371,19 +354,11 @@ BITCOIN_QT_WALLET_CPP = \
   qt/OpenSslExecutable.cpp \
   qt/ShellImitation.cpp \
   qt/TableView.cpp \
-  qt/RegisterDiplomaWidget.cpp \
-  qt/RegisterUniversityWidget.cpp \
-  qt/NameEqValueTextEdit.cpp \
   qt/PhoneNumberLineEdit.cpp \
   qt/ValidatorToLabel.cpp \
   qt/EmailLineEdit.cpp \
   qt/EmailValidator.cpp \
   qt/RandPayRequest.cpp \
-  qt/DpoCreateRecordWidget.cpp \
-  qt/DpoCreateRootWidget.cpp \
-  qt/DpoRegisterDocWidget.cpp \
-  qt/DocNotarWidget.cpp \
-  qt/DpoUseCaseScheme.cpp \
   qt/NameValueLineEdits.cpp \
   qt/SelectableLineEdit.cpp \
   qt/SelectableTextEdit.cpp \

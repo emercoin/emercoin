@@ -47,9 +47,6 @@
         <file alias="proxy">res/icons/proxy.png</file>
         <file alias="tx_nameop">res/icons/tx_nameop.png</file>
         <file alias="name2">res/icons/name2.png</file>
-        <file alias="DPO-16.png">res/icons/DPO-16.png</file>
-        <file alias="DPO-32.png">res/icons/DPO-32.png</file>
-        <file alias="DPO_use_case_2.png">res/icons/DPO_use_case_2.png</file>
         <file alias="EmerDNS-128.png">res/icons/EmerDNS-128.png</file>
         <file alias="EmerDNS-16.png">res/icons/EmerDNS-16.png</file>
         <file alias="EmerDNS-32.png">res/icons/EmerDNS-32.png</file>
@@ -60,9 +57,6 @@
         <file alias="Enumer-32.png">res/icons/Enumer-32.png</file>
         <file alias="InfoCard-16.png">res/icons/InfoCard-16.png</file>
         <file alias="InfoCard-32.png">res/icons/InfoCard-32.png</file>
-        <file alias="Trusted-diploma-16-monochrome.png">res/icons/Trusted-diploma-16-monochrome.png</file>
-        <file alias="TrustedDiploma-16.png">res/icons/TrustedDiploma-16.png</file>
-        <file alias="TrustedDiploma-32.png">res/icons/name2.png</file>
     </qresource>
     <qresource prefix="/movies">
         <file alias="spinner-000">res/movies/spinner-000.png</file>

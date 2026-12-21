@@ -83,8 +83,6 @@ private Q_SLOTS:
     void on_importValueButton_clicked();
     void on_registerValue_textChanged();
     void onManageDomainsClicked();
-	void onManageDpoClicked();
-	void onTrustedDiplomaClicked();
 	void onSslClicked();
 	void onFvClicked();
 	void onInfoCardClicked();
