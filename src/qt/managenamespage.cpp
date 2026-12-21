@@ -355,6 +355,18 @@ void ManageNamesPage::on_submitNameButton_clicked()
         return;
     }
 
+    // File Validator checks signatures with the current address of the validator
+    if (txType == STR_NAME_UPDATE && qsName.startsWith("val:") && (newAddress.isEmpty() || newAddress == "legacy")) {
+        if (QMessageBox::Yes != QMessageBox::warning(this, tr("Confirm revocation of signatures"),
+              tr("This update moves the name %1 to a new address. It revokes all File Validator signatures of this validator. "
+                 "To keep them, cancel and enter the current address of the name.\n\nDo you want to revoke all signatures?").arg(qsName),
+              QMessageBox::Yes | QMessageBox::Cancel,
+              QMessageBox::Cancel))
+        {
+            return;
+        }
+    }
+
     int64_t txFee = MIN_TX_FEE;
     string strName = qsName.toStdString();
     const CNameVal name(strName.begin(), strName.end());
