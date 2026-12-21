@@ -218,8 +218,11 @@ void ManageNamesPage::onTrustedDiplomaClicked() {
 void ManageNamesPage::onSslClicked() {
 	ManageSslPage dlg(this);
 	dlg.exec();//always accepted
+	const QString value = dlg.value();//warns if the selected certificate is not ready
+	if(value.isEmpty())
+		return;//nothing to copy: keep what the user has already typed
 	setDisplayedName(dlg.name());
-	setDisplayedValue(dlg.value());
+	setDisplayedValue(value);
 }
 void ManageNamesPage::onInfoCardClicked() {
 	InfoCardsWidget dlg(this);
