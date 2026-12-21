@@ -16,6 +16,7 @@
 
 #ifdef ENABLE_WALLET
 #include <qt/test/addressbooktests.h>
+#include <qt/test/filevalidatortests.h>
 #ifdef ENABLE_BIP70
 #include <qt/test/paymentservertests.h>
 #endif // ENABLE_BIP70
@@ -100,6 +101,10 @@ int main(int argc, char *argv[])
     }
     AddressBookTests test6;
     if (QTest::qExec(&test6) != 0) {
+        fInvalid = true;
+    }
+    FileValidatorTests test7;
+    if (QTest::qExec(&test7) != 0) {
         fInvalid = true;
     }
 #endif

@@ -18,7 +18,7 @@ static const int STATUSBAR_ICONSIZE = 16;
 
 static const bool DEFAULT_SPLASHSCREEN = true;
 
-/* Names page: buttons for the name services (DNS, DPO, Trusted Diploma, SSL) */
+/* Names page: buttons for the name services (DNS, SSL, FV) */
 static const bool DEFAULT_NAMESERVICES = true;
 
 /* Invalid field background style */

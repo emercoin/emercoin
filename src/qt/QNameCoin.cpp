@@ -62,60 +62,6 @@ QStringList QNameCoin::myNamesStartingWith(const QString & prefix, WalletModel* 
 	}
 	return ret;
 }
-QString QNameCoin::numberLikeBase64(quint64 n) {
-	//like QByteArray::OmitTrailingEquals + but omit also leading zeroes
-	static const QList<QChar> chars = []() {
-		QList<QChar> ret;
-		for(char c ='0'; c<='9'; ++c)
-			ret << c;
-		for(char c ='a'; c<='z'; ++c)
-			ret << c;
-		for(char c ='A'; c<='Z'; ++c)
-			ret << c;
-		ret << '_' << '-';
-		return ret;
-	}();
-	if(0==n)
-		return QStringLiteral("0");
-	const quint32 base = chars.size();
-	QString ret;
-	while(n!=0) {
-		ret.prepend(chars[n % base]);
-		n /= base;
-	}
-	return ret;
-}
-QString QNameCoin::currentSecondsPseudoBase64() {
-	const QDateTime start = QDate(2018, 11, 10).startOfDay();
-	auto secs = start.secsTo(QDateTime::currentDateTime());
-	return numberLikeBase64(secs);
-}
-
-QNameCoin::SignMessageRet QNameCoin::signMessageByName(const QString& name, const QString& message) {
-	SignMessageRet ret;
-	try {
-		auto val = nameShow(name);
-		UniValue address_uni = find_value(val, "address");
-		if(!address_uni.isStr()) {
-			ret.error = tr("Can't get address for name %1").arg(name);
-			return ret;
-		}
-		ret.address = QString::fromStdString(address_uni.get_str());
-
-		val = signMessageByAddress(ret.address, message);
-		if(!val.isStr()) {
-			ret.error = tr("Can't sign message");
-			return ret;
-		}
-		ret.signature = QString::fromStdString(val.get_str());
-	} catch (UniValue& objError) {
-		ret.error = errorToString(objError);
-	} catch (const std::exception& e) {
-		ret.error = toString(e);
-	}
-	return ret;
-}
-
 UniValue randpay_mktx(const JSONRPCRequest& request);
 QString QNameCoin::randPayCreateTx(const RandPayRequest & r, QString & error) {
 	try {
@@ -132,22 +78,6 @@ QString QNameCoin::randPayCreateTx(const RandPayRequest & r, QString & error) {
 	}
 	return {};
 }
-UniValue signmessage(const JSONRPCRequest& request);
-UniValue QNameCoin::signMessageByAddress(const QString& address, const QString& message) {
-	JSONRPCRequest request;
-	request.params.setArray();
-	request.params.push_back(address.toStdString());
-	request.params.push_back(message.toStdString());
-	return signmessage(request);
-}
-
-UniValue name_show(const JSONRPCRequest& request);
-UniValue QNameCoin::nameShow(const QString& name) {
-	JSONRPCRequest request;
-	request.params.setArray();
-	request.params.push_back(name.toStdString());
-	return name_show(request);
-}
 QString QNameCoin::errorToString(UniValue& objError) {
 	try {
 		// Nice formatting for standard-format error
@@ -159,9 +89,4 @@ QString QNameCoin::errorToString(UniValue& objError) {
 }
 QString QNameCoin::toString(const std::exception& e) {
 	return QString::fromStdString(e.what());
-}
-//name_filter
-QList<QNameCoin::NVPair> QNameCoin::nameScan(const QString& prefix, int maxCount) {
-	QList<QNameCoin::NVPair> ret;
-	return ret;
 }

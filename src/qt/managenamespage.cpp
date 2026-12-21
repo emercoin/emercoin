@@ -9,10 +9,9 @@
 #include <qt/NameCoinStrings.h>
 #include <qt/csvmodelwriter.h>
 #include <qt/ManageDnsPage.h>
-#include <qt/DocNotarWidget.h>
-#include <qt/DiplomaWidget.h>
 #include <qt/InfoCardsWidget.h>
 #include <qt/ManageSslPage.h>
+#include <qt/ManageFvPage.h>
 
 #include <namecoin.h>
 #include <ui_interface.h>
@@ -114,9 +113,8 @@ ManageNamesPage::ManageNamesPage(QWidget *parent) :
     ui->setupUi(this);
 
     connect(ui->btnManageDomains, &QPushButton::clicked, this, &ManageNamesPage::onManageDomainsClicked);
-	connect(ui->btnDpo, &QPushButton::clicked, this, &ManageNamesPage::onManageDpoClicked);
-	connect(ui->btnTrustedDiploma, &QPushButton::clicked, this, &ManageNamesPage::onTrustedDiplomaClicked);
 	connect(ui->btnSsl, &QPushButton::clicked, this, &ManageNamesPage::onSslClicked);
+	connect(ui->btnFv, &QPushButton::clicked, this, &ManageNamesPage::onFvClicked);
 	connect(ui->btnInfoCard, &QPushButton::clicked, this, &ManageNamesPage::onInfoCardClicked);
 	connect(ui->registerName, &QLineEdit::textChanged, this, &ManageNamesPage::showNameAvailable);
 
@@ -161,9 +159,8 @@ ManageNamesPage::ManageNamesPage(QWidget *parent) :
     if (!gArgs.GetBoolArg("-nameservices", DEFAULT_NAMESERVICES)) {
         ui->labelPrepareRecords->setVisible(false);
         ui->btnManageDomains->setVisible(false);
-        ui->btnDpo->setVisible(false);
-        ui->btnTrustedDiploma->setVisible(false);
         ui->btnSsl->setVisible(false);
+        ui->btnFv->setVisible(false);
         ui->hSpacerToolbar->changeSize(0, 0);
     }
 
@@ -201,25 +198,23 @@ void ManageNamesPage::onManageDomainsClicked() {
 		setDisplayedValue(dlg.value());
 	}
 }
-void ManageNamesPage::onManageDpoClicked() {
-    DocNotarWidget dlg(walletModel, this);
-	if(dlg.exec()==QDialog::Accepted) {
-		setDisplayedName(dlg.name());
-		setDisplayedValue(dlg.value());
-	}
-}
-void ManageNamesPage::onTrustedDiplomaClicked() {
-    DiplomaWidget dlg(walletModel, this);
-	if(dlg.exec()==QDialog::Accepted) {
-		setDisplayedName(dlg.name());
-		setDisplayedValue(dlg.value());
-	}
-}
 void ManageNamesPage::onSslClicked() {
 	ManageSslPage dlg(this);
 	dlg.exec();//always accepted
+	const QString value = dlg.value();//warns if the selected certificate is not ready
+	if(value.isEmpty())
+		return;//nothing to copy: keep what the user has already typed
 	setDisplayedName(dlg.name());
-	setDisplayedValue(dlg.value());
+	setDisplayedValue(value);
+}
+void ManageNamesPage::onFvClicked() {
+    ManageFvPage dlg(walletModel, this);
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+    ui->txTypeSelector->setCurrentText(dlg.isUpdate() ? STR_NAME_UPDATE : STR_NAME_NEW);
+    ui->registerValue->setEnabled(true); // an imported binary value disables it
+    setDisplayedName(dlg.name());
+    setDisplayedValue(dlg.value());
 }
 void ManageNamesPage::onInfoCardClicked() {
 	InfoCardsWidget dlg(this);
@@ -338,6 +333,18 @@ void ManageNamesPage::on_submitNameButton_clicked()
         QMessageBox::critical(this, tr("Value is empty"), tr("Enter value please"));
 		ui->registerValue->setFocus();
         return;
+    }
+
+    // File Validator checks signatures with the current address of the validator
+    if (txType == STR_NAME_UPDATE && qsName.startsWith("val:") && (newAddress.isEmpty() || newAddress == "legacy")) {
+        if (QMessageBox::Yes != QMessageBox::warning(this, tr("Confirm revocation of signatures"),
+              tr("This update moves the name %1 to a new address. It revokes all File Validator signatures of this validator. "
+                 "To keep them, cancel and enter the current address of the name.\n\nDo you want to revoke all signatures?").arg(qsName),
+              QMessageBox::Yes | QMessageBox::Cancel,
+              QMessageBox::Cancel))
+        {
+            return;
+        }
     }
 
     int64_t txFee = MIN_TX_FEE;

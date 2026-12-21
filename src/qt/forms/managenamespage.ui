@@ -44,34 +44,6 @@
       </widget>
      </item>
      <item>
-      <widget class="QPushButton" name="btnDpo">
-       <property name="toolTip">
-        <string>Notarize documents using blockchain.</string>
-       </property>
-       <property name="text">
-        <string>DocNotar</string>
-       </property>
-       <property name="icon">
-        <iconset resource="../bitcoin.qrc">
-         <normaloff>:/icons/DPO-32.png</normaloff>:/icons/DPO-32.png</iconset>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btnTrustedDiploma">
-       <property name="toolTip">
-        <string>Trusted Diploma</string>
-       </property>
-       <property name="text">
-        <string>TD</string>
-       </property>
-       <property name="icon">
-        <iconset resource="../bitcoin.qrc">
-         <normaloff>:/icons/Trusted-diploma-16-monochrome.png</normaloff>:/icons/Trusted-diploma-16-monochrome.png</iconset>
-       </property>
-      </widget>
-     </item>
-     <item>
       <widget class="QPushButton" name="btnSsl">
        <property name="toolTip">
         <string>SSL</string>
@@ -86,9 +58,23 @@
       </widget>
      </item>
      <item>
+      <widget class="QPushButton" name="btnFv">
+       <property name="toolTip">
+        <string>File Validator: check who has signed a file, or sign it</string>
+       </property>
+       <property name="text">
+        <string>FV</string>
+       </property>
+       <property name="icon">
+        <iconset resource="../bitcoin.qrc">
+         <normaloff>:/icons/synced</normaloff>:/icons/synced</iconset>
+       </property>
+      </widget>
+     </item>
+     <item>
       <widget class="QPushButton" name="btnInfoCard">
        <property name="toolTip">
-        <string>Trusted Diploma</string>
+        <string>InfoCard</string>
        </property>
        <property name="text">
         <string>InfoCard</string>

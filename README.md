@@ -12,7 +12,6 @@ a number of services operate, creating a fault-tolerant infrastructure with no s
  - emerSSL – A passwordless authentication system that eliminates password leaks and hacking risks.
  - emerSSH – Decentralized access control lists for secure authentication.
  - ENUMER  – A decentralized IP telephony network with high speed, reliability, and zero cost.
- - emerDPO – Digital certificates for asset ownership verification.
  - FV – Proof of authenticity for files obtained from untrusted sources.
 
 The platform utilizes a transferable licensing unit (TLU), Emercoin,
