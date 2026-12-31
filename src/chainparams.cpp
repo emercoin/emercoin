@@ -150,7 +150,6 @@ public:
         strNetworkID = "main";
         consensus.BIP16Exception = uint256S("0x00000000000002dc756eebf4f49723ed8d30cc28a5f108eb94b1ba88ac4f9c22");
         consensus.BIP34Height = 212806;
-        consensus.BIP34Hash = uint256S("0x00000000000000172a635091de597ef16848e9e6b7d3f3471c8724bc3fcc003d");
         consensus.BIP65Height = 212920;
         consensus.BIP66Height = 212806;
         consensus.CSVHeight = 311210;     // 853f76c3559459fb95033e1d1e796bcf8c74d61dea605e08fd2c3ea4a435967b
@@ -260,7 +259,6 @@ public:
         strNetworkID = "test";
         consensus.BIP16Exception = uint256S("0x00000000dd30457c001f4095d208cc1296b0eed002427aa599874af7a432b105");
         consensus.BIP34Height = 1;
-        consensus.BIP34Hash = uint256S("0x00000000097af4fce19ca3c9aa688a81a5440f054243112e7d348e8350697827");
         consensus.BIP65Height = 0;
         consensus.BIP66Height = 0;
         consensus.CSVHeight = 457;
@@ -352,7 +350,6 @@ public:
         strNetworkID = "regtest";
         consensus.BIP16Exception = uint256();
         consensus.BIP34Height = 100000000; // BIP34 has not activated on regtest (far in the future so block v1 are not rejected in tests)
-        consensus.BIP34Hash = uint256();
         consensus.BIP65Height = 0; // BIP65 activated on regtest (Used in rpc activation tests)
         consensus.BIP66Height = 0; // BIP66 activated on regtest (Used in rpc activation tests)
         consensus.CSVHeight = 1; // CSV active from block 1; 0 trips assert(pindexPrev) in ContextualCheckBlock for genesis on -reindex
