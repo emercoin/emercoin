@@ -2146,7 +2146,6 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
     if (!control.Wait())
         return state.Invalid(ValidationInvalidReason::CONSENSUS, error("%s: CheckQueue failed", __func__), REJECT_INVALID, "block-validation-failed");
     int64_t nTime4 = GetTimeMicros(); nTimeVerify += nTime4 - nTime2;
-    rc4ok_addentropy(nTime4 - nTimeStart); // emercoin: block check time: caches, disk, verify threads
     LogPrint(BCLog::BENCH, "    - Verify %u txins: %.2fms (%.3fms/txin) [%.2fs (%.2fms/blk)]\n", nInputs - 1, MILLI * (nTime4 - nTime2), nInputs <= 1 ? 0 : MILLI * (nTime4 - nTime2) / (nInputs-1), nTimeVerify * MICRO, nTimeVerify * MILLI / nBlocksTotal);
 
     if (fJustCheck)
@@ -2353,6 +2352,8 @@ void static UpdateTip(const CBlockIndex* pindexNew, const CChainParams& chainPar
     std::string warningMessages;
     if (!::ChainstateActive().IsInitialBlockDownload())
     {
+        // emercoin: this total includes the check time of the new block: caches, disk, verify threads
+        rc4ok_addentropy(nTimeVerify);
         int nUpgraded = 0;
         const CBlockIndex* pindex = pindexNew;
         // Check the version of the last 100 blocks to see if we need to upgrade:
