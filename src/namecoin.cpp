@@ -85,6 +85,40 @@ string encodeNameVal(const CNameVal& input, const string& format)
     return output;
 }
 
+// The beginning of a past life of a name may be cut off by -nameindexchainsize. If a reorg makes that
+// life the last one again, its record starts with name_update. Follow the inputs from that first
+// known operation back to name_new, to get the rental days cut off and the height of name_new.
+static bool ReadCutOffOps(CTransactionRef tx, NameTxInfo nti, int64_t& nDays, int& nHeight)
+{
+    AssertLockHeld(cs_main);
+    nDays = 0;
+    uint256 hashBlock;
+    while (nti.op != OP_NAME_NEW) {
+        bool found = false;
+        for (const auto& in : tx->vin) {
+            CTransactionRef prevTx;
+            NameTxInfo prev_nti;
+            if (g_txindex->FindTx(in.prevout.hash, hashBlock, prevTx) &&
+                DecodeNameOutput(prevTx, in.prevout.n, prev_nti) &&
+                prev_nti.name == nti.name && prev_nti.op != OP_NAME_DELETE)
+            {
+                tx = prevTx;
+                nti = prev_nti;
+                nDays += nti.nRentalDays;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            return error("%s: no previous name operation for tx %s", __func__, tx->GetHash().GetHex());
+    }
+    const CBlockIndex* pindex = LookupBlockIndex(hashBlock);
+    if (!pindex)
+        return error("%s: no block for tx %s", __func__, tx->GetHash().GetHex());
+    nHeight = pindex->nHeight;
+    return true;
+}
+
 // Calculate at which block will expire.
 bool CalculateExpiresAt(CNameRecord& nameRec)
 {
@@ -94,6 +128,7 @@ bool CalculateExpiresAt(CNameRecord& nameRec)
     }
 
     int64_t sum = 0;
+    int nStartHeight = nameRec.vNameOp[nameRec.nLastActiveChainIndex].nHeight;
     for(unsigned int i = nameRec.nLastActiveChainIndex; i < nameRec.vNameOp.size(); i++) {
         CTransactionRef tx;
         if (!g_txindex || !g_txindex->FindTx(nameRec.vNameOp[i].txPos, tx))
@@ -103,11 +138,18 @@ bool CalculateExpiresAt(CNameRecord& nameRec)
         if (!DecodeNameOutput(tx, nameRec.vNameOp[i].nOut, nti))
             return error("%s: %s is not name tx, this should never happen", __func__, tx->GetHash().GetHex());
 
+        if (i == (unsigned int)nameRec.nLastActiveChainIndex && nti.op != OP_NAME_NEW) {
+            int64_t nDays;
+            if (!ReadCutOffOps(tx, nti, nDays, nStartHeight))
+                return false;
+            sum += 175 * nDays;
+        }
+
        sum += 175ULL * nti.nRentalDays; //days to blocks. 175 is average number of blocks per day
     }
 
     //limit to INT_MAX value
-    sum += nameRec.vNameOp[nameRec.nLastActiveChainIndex].nHeight;
+    sum += nStartHeight;
     nameRec.nExpiresAt = sum > INT_MAX ? INT_MAX : sum;
 
     return true;
@@ -1823,12 +1865,15 @@ bool DisconnectNameOutput(const CTransactionRef& tx, const NameTxInfo& nti)
         return error("%s: failed to erase from name DB", __func__);
     else {
         // if we have deleted name_new - recalculate Last Active Chain Index
-        if (nti.op == OP_NAME_NEW)
+        if (nti.op == OP_NAME_NEW) {
+            // no name_new left: it was cut off by -nameindexchainsize, all that remains is its chain
+            nameRec.nLastActiveChainIndex = 0;
             for (int i = nameRec.vNameOp.size() - 1; i >= 0; i--)
                 if (nameRec.vNameOp[i].op == OP_NAME_NEW) {
                     nameRec.nLastActiveChainIndex = i;
                     break;
                 }
+        }
 
         if (!CalculateExpiresAt(nameRec))
             return error("%s: failed to calculate expiration time before writing to name DB", __func__);
