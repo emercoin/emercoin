@@ -1087,8 +1087,6 @@ CAmount GetProofOfWorkReward(unsigned int nBits)
     }
 
     CAmount nSubsidy = bnUpperBound.getuint64();
-    //nSubsidy = fV7Enabled ? (nSubsidy / TX_DP_AMOUNT) * TX_DP_AMOUNT : (nSubsidy / CENT) * CENT;
-    //emcTODOne - see if this code works without fV7Enabled flag: seems work
     nSubsidy = (nSubsidy / TX_DP_AMOUNT) * TX_DP_AMOUNT;
 
     if (gArgs.GetBoolArg("-printcreation", false))
@@ -1953,7 +1951,7 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
         return error("%s: Consensus::CheckBlock: %s", __func__, FormatStateMessage(state));
     }
 
-    if (!CheckMinTxOut(block, IsWitnessEnabled(::ChainActive().Tip(), chainparams.GetConsensus())))
+    if (!CheckMinTxOut(block))
         return error("%s: Consensus::CheckTransaction: %s", __func__, "txout.nValue below minimum");
 
     // verify that the view's current state corresponds to the previous block
@@ -3559,11 +3557,10 @@ static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, c
     }
 
     // ppcoin: check block signature
-    bool fV7Enabled = IsWitnessEnabled(pindexPrev, consensusParams);
-    if (fCheckSign && !CheckBlockSignature(block, fV7Enabled))
+    if (fCheckSign && !CheckBlockSignature(block))
         return state.Invalid(ValidationInvalidReason::CONSENSUS, false, REJECT_INVALID, "bad-blk-sign", strprintf("%s : bad block signature", __func__));
 
-    if (!CheckMinTxOut(block, fV7Enabled))
+    if (!CheckMinTxOut(block))
         return state.Invalid(ValidationInvalidReason::CONSENSUS, false, REJECT_INVALID, "txout-too-low", strprintf("%s : txout.nValue below minimum", __func__));
 
     return true;
@@ -5316,15 +5313,15 @@ bool GetEmc7POSReward(const CTransaction& tx, const CCoinsViewCache &view, CAmou
 } // GetEmc7POSReward
 
 typedef std::vector<unsigned char> valtype;
-bool SelectPubkeyForBlockSigning(const CBlock& block, vector<valtype>& vSolutions, bool fV7Enabled)
+bool SelectPubkeyForBlockSigning(const CBlock& block, vector<valtype>& vSolutions)
 {
-    if (fV7Enabled && !block.IsProofOfStake()) {
+    if (!block.IsProofOfStake()) {
         for (const auto& txout : block.vtx[0]->vout) {
             if (Solver(txout.scriptPubKey, vSolutions) == TX_PUBKEY)
                 return true;
         }
     } else {
-        const CTxOut& txout = block.IsProofOfStake()? block.vtx[1]->vout[1] : block.vtx[0]->vout[0];
+        const CTxOut& txout = block.vtx[1]->vout[1];
         if (Solver(txout.scriptPubKey, vSolutions) == TX_PUBKEY)
             return true;
     }
@@ -5335,8 +5332,7 @@ bool SelectPubkeyForBlockSigning(const CBlock& block, vector<valtype>& vSolution
 bool SignBlock(CBlock& block, const CWallet& keystore)
 {
     vector<valtype> vSolutions;
-    bool fV7Enabled = IsWitnessEnabled(::ChainActive().Tip(),  Params().GetConsensus());
-    if (!SelectPubkeyForBlockSigning(block, vSolutions, fV7Enabled))
+    if (!SelectPubkeyForBlockSigning(block, vSolutions))
         return false;
 
     // Sign
@@ -5355,13 +5351,13 @@ bool SignBlock(CBlock& block, const CWallet& keystore)
 }
 
 // ppcoin: check block signature
-bool CheckBlockSignature(const CBlock& block, bool fV7Enabled)
+bool CheckBlockSignature(const CBlock& block)
 {
     if (block.GetHash() == Params().GetConsensus().hashGenesisBlock)
         return block.vchBlockSig.empty();
 
     vector<valtype> vSolutions;
-    if (!SelectPubkeyForBlockSigning(block, vSolutions, fV7Enabled))
+    if (!SelectPubkeyForBlockSigning(block, vSolutions))
         return false;
 
     const valtype& vchPubKey = vSolutions[0];
@@ -5381,25 +5377,20 @@ bool CheckMinTxOut(const CTransactionRef& tx)
     return true;
 }
 
-bool CheckMinTxOut(const CBlock& block, bool fV7Enabled)
+bool CheckMinTxOut(const CBlock& block)
 {
-    size_t start = 0;
-
-    // check coinbase/coinstake transaction
-    if (fV7Enabled) {
-        int commitpos = block.nVersion >= 7 ? GetWitnessCommitmentIndex(block) : -1;
-        const CTransactionRef& tx0 = block.vtx[0];
-        for (size_t j = 0; j < tx0->vout.size(); j++) {
-            // emercoin: enforce minimum output amount if not witness commitment
-            bool fWC = commitpos >= 0 && (unsigned int)commitpos == j;
-            if (!fWC && !tx0->vout[j].IsEmpty() && tx0->vout[j].nValue < MIN_TXOUT_AMOUNT)
-                return false;
-        }
-        start = 1;
+    // check coinbase transaction
+    int commitpos = block.nVersion >= 7 ? GetWitnessCommitmentIndex(block) : -1;
+    const CTransactionRef& tx0 = block.vtx[0];
+    for (size_t j = 0; j < tx0->vout.size(); j++) {
+        // emercoin: enforce minimum output amount if not witness commitment
+        bool fWC = commitpos >= 0 && (unsigned int)commitpos == j;
+        if (!fWC && !tx0->vout[j].IsEmpty() && tx0->vout[j].nValue < MIN_TXOUT_AMOUNT)
+            return false;
     }
 
     // check all of the remaining transactions
-    for (size_t i = start; i < block.vtx.size(); i++)
+    for (size_t i = 1; i < block.vtx.size(); i++)
         for (const auto& txout : block.vtx[i]->vout)
         {
             // ppcoin: enforce minimum output amount

@@ -803,8 +803,7 @@ static UniValue submitblock(const JSONRPCRequest& request)
         // emercoin: a block that already carries a valid signature (e.g. mined by another
         // node) is submitted as is; otherwise sign it with this node's wallet.
         LOCK2(cs_main, pwallet->cs_wallet);
-        bool fV7Enabled = IsWitnessEnabled(::ChainActive().Tip(), Params().GetConsensus());
-        if (!CheckBlockSignature(block, fV7Enabled) && !SignBlock(block, *pwallet))
+        if (!CheckBlockSignature(block) && !SignBlock(block, *pwallet))
             throw JSONRPCError(-100, "Unable to sign block, wallet locked?");
     }
     if(s_reservedest_generate != NULL) {
