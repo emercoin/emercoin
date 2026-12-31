@@ -37,7 +37,7 @@ static UniValue validateaddress(const JSONRPCRequest& request)
             RPCHelpMan{"validateaddress",
                 "\nReturn information about the given emercoin address.\n",
                 {
-                    {"address", RPCArg::Type::STR, RPCArg::Optional::NO, "The bitcoin address to validate"},
+                    {"address", RPCArg::Type::STR, RPCArg::Optional::NO, "The emercoin address to validate"},
                 },
                 RPCResult{
             "{\n"
@@ -569,7 +569,7 @@ static UniValue echo(const JSONRPCRequest& request)
             RPCHelpMan{"echo|echojson ...",
                 "\nSimply echo back the input arguments. This command is for testing.\n"
                 "\nThe difference between echo and echojson is that echojson has argument conversion enabled in the client-side table in "
-                "bitcoin-cli and the GUI. There is no server-side difference.",
+                "emercoin-cli and the GUI. There is no server-side difference.",
                 {},
                 RPCResults{},
                 RPCExamples{""},
@@ -684,7 +684,7 @@ UniValue getinfo(const JSONRPCRequest& request)
                     "  \"version\": xxxxx,           (numeric) the server version\n"
                     "  \"protocolversion\": xxxxx,   (numeric) the protocol version\n"
                     "  \"walletversion\": xxxxx,     (numeric) the wallet version\n"
-                    "  \"balance\": xxxxxxx,         (numeric) the total bitcoin balance of the wallet\n"
+                    "  \"balance\": xxxxxxx,         (numeric) the total emercoin balance of the wallet\n"
                     "  \"blocks\": xxxxxx,           (numeric) the current number of blocks processed in the server\n"
                     "  \"timeoffset\": xxxxx,        (numeric) the time offset\n"
                     "  \"connections\": xxxxx,       (numeric) the number of connections\n"

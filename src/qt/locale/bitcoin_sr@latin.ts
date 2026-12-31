@@ -358,8 +358,8 @@
         <translation>Potpišite poruke sa svojim Bitcoin adresama da biste dokazali njihovo vlasništvo</translation>
     </message>
     <message>
-        <source>Verify messages to ensure they were signed with specified Bitcoin addresses</source>
-        <translation>Proverite poruke da biste utvrdili sa kojim Bitcoin adresama su potpisane</translation>
+        <source>Verify messages to ensure they were signed with specified Emercoin addresses</source>
+        <translation>Proverite poruke da biste utvrdili sa kojim Emercoin adresama su potpisane</translation>
     </message>
     <message>
         <source>&amp;File</source>

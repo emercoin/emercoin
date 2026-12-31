@@ -330,8 +330,8 @@
         <translation>Omandi tõestamiseks allkirjasta sõnumid oma Bitcoini aadressiga</translation>
     </message>
     <message>
-        <source>Verify messages to ensure they were signed with specified Bitcoin addresses</source>
-        <translation>Kinnita sõnumid kindlustamaks et need allkirjastati määratud Bitcoini aadressiga</translation>
+        <source>Verify messages to ensure they were signed with specified Emercoin addresses</source>
+        <translation>Kinnita sõnumid kindlustamaks et need allkirjastati määratud Emercoini aadressiga</translation>
     </message>
     <message>
         <source>&amp;File</source>
