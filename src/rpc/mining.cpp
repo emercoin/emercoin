@@ -205,7 +205,7 @@ static UniValue generatetoaddress(const JSONRPCRequest& request)
                 RPCExamples{
             "\nGenerate 11 blocks to myaddress\n"
             + HelpExampleCli("generatetoaddress", "11 \"myaddress\"")
-            + "If you are running the bitcoin core wallet, you can get a new address to send the newly generated bitcoin to with:\n"
+            + "If you are running the Emercoin Core wallet, you can get a new address to send the newly generated emercoin to with:\n"
             + HelpExampleCli("getnewaddress", "")
                 },
             }.Check(request);
@@ -269,7 +269,7 @@ UniValue generate(const JSONRPCRequest& request)
                 RPCExamples{
             "\nGenerate 11 blocks\n"
             + HelpExampleCli("generate", "11")
-            + "If you are running the bitcoin core wallet, you can get a new address to send the newly generated bitcoin to with:\n"
+            + "If you are running the Emercoin Core wallet, you can get a new address to send the newly generated emercoin to with:\n"
             + HelpExampleCli("getnewaddress", "")
                 },
             }.Check(request);

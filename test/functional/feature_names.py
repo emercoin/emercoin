@@ -15,7 +15,13 @@
 - Non-ASCII text sent as \\uXXXX escapes to a -legacyrpc node is stored as UTF-8, except
   \\u0000-\\u00FF, which stay single bytes.
 - One tx may carry several names.
+- name_show with a txid reads the value from that tx: past lives of a name, operations that were
+  not accepted, mempool; the value can be saved to a file.
+- A reorg that disconnects name_new restores the previous life of the name with its exact expiry,
+  also when -nameindexchainsize has already cut off the beginning of that life.
 """
+
+import os
 
 from test_framework.blocktools import add_witness_commitment, create_block, create_coinbase
 from test_framework.messages import COIN, COutPoint, CTransaction, CTxIn, CTxOut, FromHex, ToHex
@@ -44,8 +50,9 @@ MAX_VALUE_LENGTH = 20 * 1024
 class NamesTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 3
+        # node 1 keeps a short name history
         # node 2 decodes JSON-RPC requests the json_spirit way (the emercoind default)
-        self.extra_args = [[], [], ['-legacyrpc=1']]
+        self.extra_args = [['-namefileio=1'], ['-nameindexchainsize=3'], ['-legacyrpc=1']]
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
@@ -188,6 +195,110 @@ class NamesTest(BitcoinTestFramework):
         show2 = self.assert_name("test:multi2", value="m2")
         assert_equal(show1["txid"], show2["txid"])
 
+        self.log.info("name_show with a txid: values from past lives of a name")
+        ops = node0.name_history("test:alpha", True)
+        assert_equal([op.get("value") for op in ops], ["v1", "v2", "v3", "v4", None, "reborn"])
+        for op in ops:
+            if op["operation"] == "name_delete":
+                assert_raises_rpc_error(-8, "there is no value", node0.name_show, "test:alpha", "", "", op["txid"])
+                continue
+            old = node0.name_show("test:alpha", "", "", op["txid"])
+            for key in ["value", "txid", "address", "vout", "time", "operation", "height"]:
+                assert_equal(old[key], op[key])
+            assert "expires_in" not in old and "expires_at" not in old
+        first = ops[0]["txid"]
+        assert_equal(node0.name_show("test:alpha", "hex", "", first)["value"], b"v1".hex())
+        assert_equal(node0.name_show(name="test:alpha", txid=first)["value"], "v1")  # skipped arguments are null
+        assert_equal(node2.name_show("test:alpha", "", "", first)["value"], "v1")
+        assert_equal(node0.name_show("test:alpha", "", "", "")["value"], "reborn")  # empty: the latest value
+        brief = node0.name_history("test:short", True)[0]["txid"]
+        assert_equal(node0.name_show("test:short", "", "", brief)["value"], "brief")  # expired, then taken over
+
+        self.log.info("name_show with a txid: the name is picked out of a multi-name tx")
+        assert_equal(node0.name_show("test:multi1", "", "", show1["txid"])["value"], "m1")
+        assert_equal(node0.name_show("test:multi2", "", "", show1["txid"])["value"], "m2")
+
+        self.log.info("name_show with a txid: an operation that was mined but not accepted")
+        tx.rehash()
+        assert tx.hash not in [op["txid"] for op in node0.name_history("test:mempool", True)]
+        refused = node0.name_show("test:mempool", "", "", tx.hash)
+        assert_equal(refused["value"], "other")
+        assert_equal(refused["height"], tip["height"] + 1)
+
+        self.log.info("name_show with a txid: a mempool tx has no height")
+        txid = node0.name_new("test:pending", "soon", 1)
+        pending = node0.name_show("test:pending", "", "", txid)
+        assert_equal(pending["value"], "soon")
+        assert "height" not in pending
+        self.mine(node0)
+
+        self.log.info("name_show with a txid: errors")
+        assert_raises_rpc_error(-5, "no operation on this name", node0.name_show, "test:alpha", "", "", brief)
+        coinbase = node0.getblock(node0.getblockhash(1))["tx"][0]
+        assert_raises_rpc_error(-5, "no operation on this name", node0.name_show, "test:alpha", "", "", coinbase)
+        assert_raises_rpc_error(-5, "No such transaction", node0.name_show, "test:alpha", "", "", "11" * 32)
+        assert_raises_rpc_error(-8, "txid must be of length 64", node0.name_show, "test:alpha", "", "", "1234")
+
+        self.log.info("name_show saves the value to a file")
+        path = os.path.join(self.options.tmpdir, "value.bin")
+        for args, value in [([], b"reborn"), ([first], b"v1")]:
+            node0.name_show("test:alpha", "file", path, *args)
+            with open(path, "rb") as f:
+                assert_equal(f.read(), value)
+        os.remove(path)
+        node0.name_show("test:alpha", "hex", path)  # filepath is ignored for other value types
+        assert not os.path.exists(path)
+        assert_raises_rpc_error(-8, "needs a filepath", node0.name_show, "test:alpha", "file")
+        assert_raises_rpc_error(None, "Failed to open file", node0.name_show, "test:alpha", "file", self.options.tmpdir)
+        if os.path.exists("/dev/full"):
+            assert_raises_rpc_error(-1, "Failed to write", node0.name_show, "test:alpha", "file", "/dev/full")
+        assert_raises_rpc_error(None, "File operations disabled", node1.name_show, "test:alpha", "file", path)
+
+        self.log.info("Reorg over a name_new, the previous life of the name expired and is cut off")
+        self.make_life("test:cut1")
+        old = node0.name_show("test:cut1")
+        node0.generate(old["expires_at"] - node0.getblockcount() + 1)
+        self.sync_all()
+        old = node0.name_show("test:cut1")
+        assert old["expired"]
+        node0.name_new("test:cut1", "new life", 1)
+        self.mine(node0)
+        new = self.assert_name("test:cut1", value="new life")
+        assert_equal([op["value"] for op in node1.name_history("test:cut1", True)], ["u1", "u2", "new life"])
+        new_block = node1.getbestblockhash()
+        node1.invalidateblock(new_block)
+        assert_equal(node1.name_show("test:cut1"), old)
+        node1.reconsiderblock(new_block)
+        self.sync_blocks()
+        assert_equal(node1.name_show("test:cut1"), new)
+
+        self.log.info("Reorg over name_delete + name_new, the deleted life is cut off")
+        self.make_life("test:cut2")
+        old = node0.name_show("test:cut2")
+        node0.name_delete("test:cut2")
+        self.mine(node0)
+        delete_block = node0.getbestblockhash()
+        node0.name_new("test:cut2", "new life", 1)
+        self.mine(node0)
+        new = self.assert_name("test:cut2", value="new life")
+        assert_equal([op["operation"] for op in node1.name_history("test:cut2", True)],
+                     ["name_update", "name_delete", "name_new"])
+        node1.invalidateblock(node1.getbestblockhash())
+        assert node1.name_show("test:cut2")["deleted"]
+        node1.invalidateblock(delete_block)
+        assert_equal(node1.name_show("test:cut2"), old)
+        node1.reconsiderblock(delete_block)
+        self.sync_blocks()
+        assert_equal(node1.name_show("test:cut2"), new)
+
+    def make_life(self, name):
+        """name_new and two updates in separate blocks, 1 + 2 + 3 days."""
+        node0 = self.nodes[0]
+        node0.name_new(name, "new", 1)
+        self.mine(node0)
+        for value, days in [("u1", 2), ("u2", 3)]:
+            node0.name_update(name, value, days)
+            self.mine(node0)
 
     def raw_name_tx(self, node, op, name, value):
         """A name tx funded and signed by `node` that does not spend the name's output."""

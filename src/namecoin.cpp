@@ -85,6 +85,40 @@ string encodeNameVal(const CNameVal& input, const string& format)
     return output;
 }
 
+// The beginning of a past life of a name may be cut off by -nameindexchainsize. If a reorg makes that
+// life the last one again, its record starts with name_update. Follow the inputs from that first
+// known operation back to name_new, to get the rental days cut off and the height of name_new.
+static bool ReadCutOffOps(CTransactionRef tx, NameTxInfo nti, int64_t& nDays, int& nHeight)
+{
+    AssertLockHeld(cs_main);
+    nDays = 0;
+    uint256 hashBlock;
+    while (nti.op != OP_NAME_NEW) {
+        bool found = false;
+        for (const auto& in : tx->vin) {
+            CTransactionRef prevTx;
+            NameTxInfo prev_nti;
+            if (g_txindex->FindTx(in.prevout.hash, hashBlock, prevTx) &&
+                DecodeNameOutput(prevTx, in.prevout.n, prev_nti) &&
+                prev_nti.name == nti.name && prev_nti.op != OP_NAME_DELETE)
+            {
+                tx = prevTx;
+                nti = prev_nti;
+                nDays += nti.nRentalDays;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            return error("%s: no previous name operation for tx %s", __func__, tx->GetHash().GetHex());
+    }
+    const CBlockIndex* pindex = LookupBlockIndex(hashBlock);
+    if (!pindex)
+        return error("%s: no block for tx %s", __func__, tx->GetHash().GetHex());
+    nHeight = pindex->nHeight;
+    return true;
+}
+
 // Calculate at which block will expire.
 bool CalculateExpiresAt(CNameRecord& nameRec)
 {
@@ -94,6 +128,7 @@ bool CalculateExpiresAt(CNameRecord& nameRec)
     }
 
     int64_t sum = 0;
+    int nStartHeight = nameRec.vNameOp[nameRec.nLastActiveChainIndex].nHeight;
     for(unsigned int i = nameRec.nLastActiveChainIndex; i < nameRec.vNameOp.size(); i++) {
         CTransactionRef tx;
         if (!g_txindex || !g_txindex->FindTx(nameRec.vNameOp[i].txPos, tx))
@@ -103,11 +138,18 @@ bool CalculateExpiresAt(CNameRecord& nameRec)
         if (!DecodeNameOutput(tx, nameRec.vNameOp[i].nOut, nti))
             return error("%s: %s is not name tx, this should never happen", __func__, tx->GetHash().GetHex());
 
+        if (i == (unsigned int)nameRec.nLastActiveChainIndex && nti.op != OP_NAME_NEW) {
+            int64_t nDays;
+            if (!ReadCutOffOps(tx, nti, nDays, nStartHeight))
+                return false;
+            sum += 175 * nDays;
+        }
+
        sum += 175ULL * nti.nRentalDays; //days to blocks. 175 is average number of blocks per day
     }
 
     //limit to INT_MAX value
-    sum += nameRec.vNameOp[nameRec.nLastActiveChainIndex].nHeight;
+    sum += nStartHeight;
     nameRec.nExpiresAt = sum > INT_MAX ? INT_MAX : sum;
 
     return true;
@@ -506,16 +548,74 @@ UniValue name_debug(const JSONRPCRequest& request)
     return true;
 }
 
+// Save a name value as raw bytes. Overwrites the file.
+static void WriteNameValueToFile(const string& filepath, const CNameVal& value)
+{
+    ofstream file;
+    file.open(filepath.c_str(), ios::out | ios::binary | ios::trunc);
+    if (!file.is_open())
+        throw JSONRPCError(RPC_PARSE_ERROR, "Failed to open file. Check if you have permission to open it.");
+
+    file.write((const char*)value.data(), value.size());
+    file.close();
+    if (file.fail())
+        throw JSONRPCError(RPC_MISC_ERROR, "Failed to write the value to file. The file may be incomplete.");
+}
+
+// name_show with txid: read the name operation straight from the transaction.
+// The name index is not consulted on purpose: this also shows operations that it refused.
+static UniValue NameShowFromTx(const CNameVal& name, const uint256& txid, const string& outputType, NameTxInfo& nti)
+{
+    LOCK(cs_main);
+
+    CTransactionRef tx;
+    uint256 hashBlock; // stays null for a mempool tx
+    if (!GetTransaction(txid, tx, Params().GetConsensus(), hashBlock))
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No such transaction in the mempool or blockchain");
+
+    const vector<NameTxInfo> vnti = DecodeNameTx(tx, true);
+    const auto it = find_if(vnti.begin(), vnti.end(), [&name](const NameTxInfo& i) { return i.name == name; });
+    if (it == vnti.end())
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Transaction has no operation on this name");
+    if (it->op == OP_NAME_DELETE)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Transaction deletes this name, there is no value in it");
+    nti = *it;
+
+    UniValue oName(UniValue::VOBJ);
+    oName.pushKV("name", stringFromNameVal(name));
+    oName.pushKV("value", encodeNameVal(nti.value, outputType));
+    oName.pushKV("txid", txid.GetHex());
+    oName.pushKV("address", nti.strAddress);
+    oName.pushKV("vout", (int)nti.nOut);
+    oName.pushKV("time", (int64_t)tx->nTime);
+    oName.pushKV("operation", stringFromOp(nti.op));
+    const CBlockIndex* pindex = hashBlock.IsNull() ? nullptr : LookupBlockIndex(hashBlock);
+    if (pindex && ::ChainActive().Contains(pindex))
+        oName.pushKV("height", pindex->nHeight);
+    return oName;
+}
+
 UniValue name_show(const JSONRPCRequest& request)
 {
-    if (request.fHelp || request.params.size() < 1 || request.params.size() > 3)
+    if (request.fHelp || request.params.size() < 1 || request.params.size() > 4)
         throw runtime_error(
-            "name_show <name> [valuetype] [filepath]\n"
+            "name_show <name> [valuetype] [filepath] [txid]\n"
             "Show values of a name.\n"
             "\nArguments:\n"
             "1. name      (string, required).\n"
             "2. valuetype (string, optional) If \"hex\" or \"base64\" is specified then it will print value in corresponding format instead of string.\n"
+            "             If \"file\" is specified then the value is also saved into the file given by filepath.\n"
             "3. filepath  (string, optional) If valuetype is \"file\" then save name value in binary format into specified file (file will be overwritten!).\n"
+            "             The file is written by the node, which must run with namefileio=1. Ignored for other value types.\n"
+            "4. txid      (string, optional) Take the value from this transaction instead of the latest one.\n"
+            "             The transaction is read as is: the operation is shown even if it was not accepted and never changed the name.\n"
+            "             See name_history for the accepted ones. Expiration is not shown; \"operation\" and \"height\" are\n"
+            "             (no \"height\" if the transaction is not in the active chain).\n"
+            "\nExamples:\n"
+            + HelpExampleCli("name_show", "\"myname\"")
+            + HelpExampleCli("name_show", "\"myname\" \"\" \"\" \"mytxid\"")
+            + HelpExampleCli("name_show", "\"myname\" file /tmp/value.bin \"mytxid\"")
+            + HelpExampleRpc("name_show", "\"myname\", \"hex\", \"\", \"mytxid\"")
             );
 
     if (::ChainstateActive().IsInitialBlockDownload())
@@ -523,10 +623,22 @@ UniValue name_show(const JSONRPCRequest& request)
 
     UniValue oName(UniValue::VOBJ);
     CNameVal name = nameValFromValue(request.params[0]);
-    string outputType = request.params.size() > 1 ? request.params[1].get_str() : "";
+    // skipped arguments are null in a call with named arguments
+    string outputType = request.params[1].isNull() ? "" : request.params[1].get_str();
+    string filepath = request.params[2].isNull() ? "" : request.params[2].get_str();
+    string strTxid = request.params[3].isNull() ? "" : request.params[3].get_str();
+
+    const bool fToFile = outputType == "file";
+    if (fToFile && filepath.empty())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "valuetype \"file\" needs a filepath");
+    if (fToFile && !IsNameFileInfo())
+        throw JSONRPCError(RPC_PARSE_ERROR, "File operations disabled, set config parameter namefileio=1");
+
     string sName = stringFromNameVal(name);
     NameTxInfo nti;
-    {
+    if (!strTxid.empty()) {
+        oName = NameShowFromTx(name, ParseHashV(request.params[3], "txid"), outputType, nti);
+    } else {
         LOCK(cs_main);
         CNameRecord nameRec;
         if (!pNameDB->ReadName(name, nameRec))
@@ -557,19 +669,8 @@ UniValue name_show(const JSONRPCRequest& request)
                 oName.pushKV("expired", true);
     }
 
-    if (request.params.size() > 2 && outputType == "file")
-    {
-        if (!IsNameFileInfo())
-            throw JSONRPCError(RPC_PARSE_ERROR, "File operations disabled, set config parameter namefileio=1");
-        string filepath = request.params[2].get_str();
-        ofstream file;
-        file.open(filepath.c_str(), ios::out | ios::binary | ios::trunc);
-        if (!file.is_open())
-            throw JSONRPCError(RPC_PARSE_ERROR, "Failed to open file. Check if you have permission to open it.");
-
-        file.write((const char*)&nti.value[0], nti.value.size());
-        file.close();
-    }
+    if (fToFile)
+        WriteNameValueToFile(filepath, nti.value);
 
     return oName;
 }
@@ -1823,12 +1924,15 @@ bool DisconnectNameOutput(const CTransactionRef& tx, const NameTxInfo& nti)
         return error("%s: failed to erase from name DB", __func__);
     else {
         // if we have deleted name_new - recalculate Last Active Chain Index
-        if (nti.op == OP_NAME_NEW)
+        if (nti.op == OP_NAME_NEW) {
+            // no name_new left: it was cut off by -nameindexchainsize, all that remains is its chain
+            nameRec.nLastActiveChainIndex = 0;
             for (int i = nameRec.vNameOp.size() - 1; i >= 0; i--)
                 if (nameRec.vNameOp[i].op == OP_NAME_NEW) {
                     nameRec.nLastActiveChainIndex = i;
                     break;
                 }
+        }
 
         if (!CalculateExpiresAt(nameRec))
             return error("%s: failed to calculate expiration time before writing to name DB", __func__);

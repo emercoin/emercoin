@@ -396,7 +396,7 @@ static UniValue getdifficulty(const JSONRPCRequest& request)
 static std::string EntryDescriptionString()
 {
     return "    \"vsize\" : n,            (numeric) virtual transaction size as defined in BIP 141. This is different from actual serialized size for witness transactions as witness data is discounted.\n"
-           "    \"size\" : n,             (numeric) (DEPRECATED) same as vsize. Only returned if bitcoind is started with -deprecatedrpc=size\n"
+           "    \"size\" : n,             (numeric) (DEPRECATED) same as vsize. Only returned if emercoind is started with -deprecatedrpc=size\n"
            "                              size will be completely removed in v0.20.\n"
            "    \"weight\" : n,           (numeric) transaction weight as defined in BIP 141.\n"
            "    \"fee\" : n,              (numeric) transaction fee in " + CURRENCY_UNIT + " (DEPRECATED)\n"
@@ -2262,7 +2262,7 @@ static const CRPCCommand commands[] =
     { "blockchain",         "name_mempool",           &name_mempool,           {"valuetype"} },
     { "blockchain",         "name_scan",              &name_scan,              {"start-name","max-returned","max-value-length","valuetype"} },
     { "blockchain",         "name_scan_address",      &name_scan_address,      {"address","max-value-length","valuetype"} },
-    { "blockchain",         "name_show",              &name_show,              {"name","valuetype","filepath"} },
+    { "blockchain",         "name_show",              &name_show,              {"name","valuetype","filepath","txid"} },
     { "blockchain",         "name_new",               &name_new,               {"name","value","days","toaddress","valuetype"} },
     { "blockchain",         "name_update",            &name_update,            {"name","value","days","toaddress","valuetype"} },
     { "blockchain",         "name_delete",            &name_delete,            {"name"} },
