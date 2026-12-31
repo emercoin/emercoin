@@ -2262,7 +2262,7 @@ static const CRPCCommand commands[] =
     { "blockchain",         "name_mempool",           &name_mempool,           {"valuetype"} },
     { "blockchain",         "name_scan",              &name_scan,              {"start-name","max-returned","max-value-length","valuetype"} },
     { "blockchain",         "name_scan_address",      &name_scan_address,      {"address","max-value-length","valuetype"} },
-    { "blockchain",         "name_show",              &name_show,              {"name","valuetype","filepath"} },
+    { "blockchain",         "name_show",              &name_show,              {"name","valuetype","filepath","txid"} },
     { "blockchain",         "name_new",               &name_new,               {"name","value","days","toaddress","valuetype"} },
     { "blockchain",         "name_update",            &name_update,            {"name","value","days","toaddress","valuetype"} },
     { "blockchain",         "name_delete",            &name_delete,            {"name"} },
