@@ -1,7 +1,4 @@
 #include <qt/QNameCoin.h>
-#include <qt/RandPayRequest.h>
-
-#include <rpc/server.h>
 
 #include <QDate>
 
@@ -61,32 +58,4 @@ QStringList QNameCoin::myNamesStartingWith(const QString & prefix, WalletModel* 
 			ret << s;
 	}
 	return ret;
-}
-UniValue randpay_mktx(const JSONRPCRequest& request);
-QString QNameCoin::randPayCreateTx(const RandPayRequest & r, QString & error) {
-	try {
-		JSONRPCRequest request;
-		request.params.setArray();
-		request.params.push_back(UniValue(r._chap.toStdString()));
-		request.params.push_back(UniValue((double)r._timeout));
-		UniValue res = randpay_mktx(request);
-		return QString::fromStdString(res.write());
-	} catch (UniValue& objError) {
-		error = errorToString(objError);
-	} catch (const std::exception& e) {
-		error = toString(e);
-	}
-	return {};
-}
-QString QNameCoin::errorToString(UniValue& objError) {
-	try {
-		// Nice formatting for standard-format error
-		std::string message = find_value(objError, "message").get_str();
-		return QString::fromStdString(message);
-	} catch (const std::runtime_error&) { // raised when converting to invalid type, i.e. missing code or message
-		return QString::fromStdString(objError.write());// Show raw JSON object
-	}
-}
-QString QNameCoin::toString(const std::exception& e) {
-	return QString::fromStdString(e.what());
 }

@@ -67,18 +67,6 @@ bool ConfigFile::server()const {
 bool ConfigFile::listen()const {
 	return option(QStringLiteral("listen")).toInt();
 }
-int ConfigFile::randPayTimeout()const {
-	return option(QStringLiteral("rp_timeout"), "30").toInt();
-}
-double ConfigFile::randPayMaxAmount()const {
-	return option(QStringLiteral("rp_max_amount")).toDouble();
-}
-double ConfigFile::randPayMaxPayment()const {
-	return option(QStringLiteral("rp_max_payment")).toDouble();
-}
-bool ConfigFile::randPaySubmit()const {
-	return option("rp_submit").toBool();
-}
 QString ConfigFile::rpcuser()const {
 	return option(QStringLiteral("rpcuser")).toString();
 }

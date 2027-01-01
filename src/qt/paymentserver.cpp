@@ -20,8 +20,6 @@
 #include <util/system.h>
 #include <wallet/wallet.h>
 
-#include <qt/RandPayRequest.h>
-
 #include <cstdlib>
 #include <memory>
 
@@ -111,11 +109,6 @@ void PaymentServer::ipcParseCommandLine(interfaces::Node& node, int argc, char* 
         {
             if (savedPaymentRequests.contains(arg)) continue;
             savedPaymentRequests.insert(arg);
-            const QUrl url = arg;
-			if(RandPayRequest::isRandPayUrl(url)) {
-				//just skip warning
-				continue;
-			}
 
             std::vector<SendCoinsRecipient> rv;
             if (GUIUtil::parseBitcoinURI(arg, rv) && !rv[0].address.isEmpty())
@@ -200,12 +193,11 @@ bool PaymentServer::ipcSendCommandLine()
     return fResult;
 }
 
-PaymentServer::PaymentServer(QObject* parent, WalletController* wallet_controller, bool startLocalServer) :
+PaymentServer::PaymentServer(QObject* parent, bool startLocalServer) :
     QObject(parent),
     saveURIs(true),
     uriServer(nullptr),
-    optionsModel(nullptr),
-    m_wallet_controller(wallet_controller)
+    optionsModel(nullptr)
 #ifdef ENABLE_BIP70
     ,netManager(nullptr)
 #endif
@@ -301,18 +293,7 @@ void PaymentServer::handleURIOrFile(const QString& s)
     }
     else if (s.startsWith(BITCOIN_IPC_PREFIX, Qt::CaseInsensitive)) // bitcoin: URI
     {
-        QString s2 = s;//ensure // after ':' so QUrl parses properly
-        const QString moreDetailedPrefix = BITCOIN_IPC_PREFIX + "//";
-        if(!s.startsWith(moreDetailedPrefix)) {
-            s2.remove(0, BITCOIN_IPC_PREFIX.length());
-            s2.prepend(moreDetailedPrefix);
-        }
-        const QUrl url = s2;
-        if(RandPayRequest::isRandPayUrl(url)) {
-            RandPayRequest::process(url, this);
-            return;
-        }
-		const QUrlQuery uri(url);
+        QUrlQuery uri((QUrl(s)));
 #ifdef ENABLE_BIP70
         if (uri.hasQueryItem("r")) // payment request URI
         {
@@ -663,16 +644,6 @@ void PaymentServer::fetchRequest(const QUrl& url)
     netManager->get(netRequest);
 }
 
-void PaymentServer::postRandpayRequest(const QUrl& url, const QByteArray & data) {
-    QNetworkRequest netRequest;
-    netRequest.setAttribute(QNetworkRequest::User, BIP70_MESSAGE_PAYMENTREQUEST);
-    netRequest.setUrl(url);
-    netRequest.setRawHeader("User-Agent", CLIENT_NAME.c_str());
-    netRequest.setRawHeader("Accept", BIP71_MIMETYPE_PAYMENTREQUEST);
-    netRequest.setRawHeader("RandPay", "true");
-    netManager->post(netRequest, data);
-}
-
 void PaymentServer::fetchPaymentACK(WalletModel* walletModel, const SendCoinsRecipient& recipient, QByteArray transaction)
 {
     const payments::PaymentDetails& details = recipient.paymentRequest.getDetails();
@@ -726,13 +697,6 @@ void PaymentServer::fetchPaymentACK(WalletModel* walletModel, const SendCoinsRec
 void PaymentServer::netRequestFinished(QNetworkReply* reply)
 {
     reply->deleteLater();
-
-	if(reply->request().rawHeader("RandPay").length()>0 &&
-	   reply->error() == QNetworkReply::NoError)
-	{
-		RandPayRequest::showSuccess(reply->request());
-		return;
-	}
 
     // BIP70 DoS protection
     if (!verifySize(reply->size())) {
