@@ -204,6 +204,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "randpay_mktx", 1, "timeout" },
     { "randpay_mktx", 2, "flags" },
     { "randpay_accept", 1, "flags" },
+    { "randpay_accept", 2, "amount" },
 };
 // clang-format on
 
