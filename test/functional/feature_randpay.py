@@ -15,13 +15,15 @@ All challenges have risk 1, so the payer always guesses the address.
   or more" and "exact only"; without a challenge these modes require it.
 - The signature of the randpay input certifies the names in the tx: nobody else can make it, and
   the names cannot be changed after it.
+- randpay_accept signs nothing but the randpay input: it refuses a tx that also spends a coin or a
+  name of the payee, and the signature of the randpay input does not fit another input.
 - A tx can also be signed with signrawtransactionwithwallet / signrawtransactionwithkey in any
   order, or separately and merged with combinerawtransaction, and sent by a node without the keys.
 - Signing again by a wallet without the payee's key keeps the signature of the randpay input.
 - -checkmempool (on by default in regtest) passes with randpay txs in the mempool.
 """
 
-from feature_names import NAMECOIN_TX_VERSION, OP_NAME_NEW, name_script
+from feature_names import NAMECOIN_TX_VERSION, OP_NAME_NEW, OP_NAME_UPDATE, name_script
 from test_framework.messages import COIN, COutPoint, CTransaction, CTxIn, CTxOut, FromHex, ToHex
 from test_framework.script import CScript
 from test_framework.test_framework import BitcoinTestFramework
@@ -60,6 +62,9 @@ class RandPayTest(BitcoinTestFramework):
         for flags in (0, FLAG_P2PKH):
             self.log.info("Payments to %s", "P2PKH" if flags else "P2WPKH")
             self.test_payment(flags)
+
+        for address_type in ("legacy", "bech32"):
+            self.test_theft(address_type)
 
         self.test_certificates()
         self.test_amount()
@@ -168,6 +173,80 @@ class RandPayTest(BitcoinTestFramework):
         self.sync_all()
         assert_equal(payer.getrawmempool(), [])
         assert_equal(payee.getreceivedbyaddress(address, 1), 1)
+
+    def test_theft(self, address_type):
+        """A payer slips a coin or a name of the payee into the tx to be accepted."""
+        self.log.info("randpay_accept does not sign away coins and names, address type %s", address_type)
+        thief, victim, other = self.nodes
+
+        def script(node, address):
+            return CScript(hex_str_to_bytes(node.getaddressinfo(address)["scriptPubKey"]))
+
+        # the coin, the name and the payment use one address, so the wallet has the key for all of them
+        address = victim.getnewaddress("", address_type)
+        name = "victim:" + address_type
+        coin_txid = thief.sendtoaddress(address, 50)
+        self.sync_all()
+        other.generate(1)
+        self.sync_all()
+        victim.name_new(name, "mine", 10, address)
+        self.sync_all()
+        other.generate(1)
+        self.sync_all()
+        coin = next(u for u in victim.listunspent() if u["txid"] == coin_txid)
+        show = victim.name_show(name)
+        assert_equal(show["address"], address)
+        thief_script = script(thief, thief.getnewaddress())
+
+        def theft(version, stolen, output, order, pay_script):
+            """A tx signed by the thief; order of inputs: t - thief's coin, r - randpay, v - victim's"""
+            utxo = next(u for u in thief.listunspent() if u["amount"] > 100)
+            vin = {"t": (utxo["txid"], utxo["vout"]), "r": (RANDPAY_TXID, 0), "v": stolen}
+            tx = CTransaction()
+            tx.nVersion = version
+            tx.vin = [CTxIn(COutPoint(int(vin[i][0], 16), vin[i][1])) for i in order]
+            tx.vout = [CTxOut(COIN, pay_script), output, CTxOut(int(utxo["amount"] * COIN) - 20 * COIN, thief_script)]
+            return thief.signrawtransactionwithwallet(ToHex(tx))["hex"]
+
+        coin_theft = (2, (coin_txid, coin["vout"]), CTxOut(49 * COIN, thief_script))
+        stolen_name = CTxOut(COIN // 100, name_script(OP_NAME_UPDATE, name.encode(), b"stolen", thief_script))
+        name_theft = (NAMECOIN_TX_VERSION, (show["txid"], show["vout"]), stolen_name)
+        won_script = CScript(hex_str_to_bytes(thief.decoderawtransaction(thief.randpay_mktx(
+            victim.randpay_mkchap(1, 1, 600), LOCK_TIME, FLAG_P2PKH))["vout"][0]["scriptPubKey"]["hex"]))
+
+        for kind in (coin_theft, name_theft):
+            for order in ("tvr", "trv", "vrt", "rvt"):
+                tx = theft(*kind, order, script(victim, address))
+                # the tx lacks only the victim's signatures: with them it is valid
+                signed = victim.signrawtransactionwithwallet(tx)
+                assert_equal(signed["complete"], True)
+                assert_equal(other.testmempoolaccept([signed["hex"]], 0)[0]["allowed"], True)
+                for flags in (0, ACCEPT_WALLET_KEY, ACCEPT_WALLET_KEY + DRY_RUN):
+                    assert_raises_rpc_error(-26, "script-verify-flag", victim.randpay_accept, tx, flags)
+                # the same with an address of a challenge
+                tx = theft(*kind, order, won_script)
+                assert_raises_rpc_error(-26, "script-verify-flag", victim.randpay_accept, tx)
+
+                # the signature of the randpay input does not fit the victim's input
+                forged = FromHex(CTransaction(), signed["hex"])
+                v, r = order.index("v"), order.index("r")
+                forged.vin[v].scriptSig = forged.vin[r].scriptSig
+                if forged.wit.vtxinwit:
+                    forged.wit.vtxinwit[v] = forged.wit.vtxinwit[r]
+                result = other.testmempoolaccept([ToHex(forged)], 0)[0]
+                assert_equal(result["allowed"], False)
+                assert "script-verify-flag" in result["reject-reason"], result
+
+        # an update that does not spend the name is refused even if everything is signed
+        tx = FromHex(CTransaction(), theft(*name_theft, "tvr", script(victim, address)))
+        del tx.vin[1]
+        tx = thief.signrawtransactionwithwallet(ToHex(tx))["hex"]
+        assert_raises_rpc_error(-26, "bad-name-op", victim.randpay_accept, tx, ACCEPT_WALLET_KEY)
+
+        self.sync_all()
+        assert_equal(other.getrawmempool(), [])
+        assert victim.gettxout(coin_txid, coin["vout"]) is not None
+        assert_equal(victim.name_show(name), show)
 
     def test_certificates(self):
         self.log.info("Names certified by the owner of the address in vout[0]")

@@ -1965,6 +1965,7 @@ UniValue randpay_accept(const JSONRPCRequest& request)
         return NullUniValue;
     RPCHelpMan{"randpay_accept",
     "\nVerifies and submits randpaytx, received from payer.\n"
+    "Signs the randpay input only: all other inputs must be signed already, otherwise the tx is refused.\n"
     "With 4 added to flags, signs the tx with a key from the wallet, if there is no challenge for the payment address.\n"
     "This is a consent of the address owner to the whole tx, with all its names and other outputs: check it with decoderawtransaction first.\n"
     "The expected amount for the modes 1 and 2 is taken from the amount argument, or from the challenge if it is not set.\n"
