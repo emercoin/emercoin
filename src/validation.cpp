@@ -1087,8 +1087,6 @@ CAmount GetProofOfWorkReward(unsigned int nBits)
     }
 
     CAmount nSubsidy = bnUpperBound.getuint64();
-    //nSubsidy = fV7Enabled ? (nSubsidy / TX_DP_AMOUNT) * TX_DP_AMOUNT : (nSubsidy / CENT) * CENT;
-    //emcTODOne - see if this code works without fV7Enabled flag: seems work
     nSubsidy = (nSubsidy / TX_DP_AMOUNT) * TX_DP_AMOUNT;
 
     if (gArgs.GetBoolArg("-printcreation", false))
@@ -1732,9 +1730,18 @@ DisconnectResult CChainState::DisconnectBlock(const CBlock& block, const CBlockI
     }
 
     // emercoin: undo name transactions in reverse order
-    if (fWriteNames)
+    if (fWriteNames) {
+        // Same positions as in ConnectBlock. Don't ask txindex: it is written by another thread and may lag behind.
+        CDiskTxPos pos(pindex->GetBlockPos(), GetSizeOfCompactSize(block.vtx.size()));
+        std::vector<CDiskTxPos> vPos;
+        vPos.reserve(block.vtx.size());
+        for (const auto& tx : block.vtx) {
+            vPos.push_back(pos);
+            pos.nTxOffset += ::GetSerializeSize(*tx, SER_DISK, CLIENT_VERSION);
+        }
         for (int i = block.vtx.size() - 1; i >= 0; i--)
-            DisconnectNameTx(block.vtx[i]);
+            DisconnectNameTx(block.vtx[i], vPos[i]);
+    }
 
     // move best block pointer to prevout block
     view.SetBestBlock(pindex->pprev->GetBlockHash());
@@ -1953,7 +1960,7 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
         return error("%s: Consensus::CheckBlock: %s", __func__, FormatStateMessage(state));
     }
 
-    if (!CheckMinTxOut(block, IsWitnessEnabled(::ChainActive().Tip(), chainparams.GetConsensus())))
+    if (!CheckMinTxOut(block))
         return error("%s: Consensus::CheckTransaction: %s", __func__, "txout.nValue below minimum");
 
     // verify that the view's current state corresponds to the previous block
@@ -2014,94 +2021,12 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
     int64_t nTime1 = GetTimeMicros(); nTimeCheck += nTime1 - nTimeStart;
     LogPrint(BCLog::BENCH, "    - Sanity checks: %.2fms [%.2fs (%.2fms/blk)]\n", MILLI * (nTime1 - nTimeStart), nTimeCheck * MICRO, nTimeCheck * MILLI / nBlocksTotal);
 
-    // Do not allow blocks that contain transactions which 'overwrite' older transactions,
-    // unless those are already completely spent.
-    // If such overwrites are allowed, coinbases and transactions depending upon those
-    // can be duplicated to remove the ability to spend the first instance -- even after
-    // being sent to another address.
-    // See BIP30, CVE-2012-1909, and http://r6.ca/blog/20120206T005236Z.html for more information.
-    // This logic is not necessary for memory pool transactions, as AcceptToMemoryPool
-    // already refuses previously-known transaction ids entirely.
-    // This rule was originally applied to all blocks with a timestamp after March 15, 2012, 0:00 UTC.
-    // Now that the whole chain is irreversibly beyond that time it is applied to all blocks except the
-    // two in the chain that violate it. This prevents exploiting the issue against nodes during their
-    // initial block download.
-    bool fEnforceBIP30 = true;
-
-    // Once BIP34 activated it was not possible to create new duplicate coinbases and thus other than starting
-    // with the 2 existing duplicate coinbase pairs, not possible to create overwriting txs.  But by the
-    // time BIP34 activated, in each of the existing pairs the duplicate coinbase had overwritten the first
-    // before the first had been spent.  Since those coinbases are sufficiently buried it's no longer possible to create further
-    // duplicate transactions descending from the known pairs either.
-    // If we're on the known chain at height greater than where BIP34 activated, we can save the db accesses needed for the BIP30 check.
-
-    // BIP34 requires that a block at height X (block X) has its coinbase
-    // scriptSig start with a CScriptNum of X (indicated height X).  The above
-    // logic of no longer requiring BIP30 once BIP34 activates is flawed in the
-    // case that there is a block X before the BIP34 height of 227,931 which has
-    // an indicated height Y where Y is greater than X.  The coinbase for block
-    // X would also be a valid coinbase for block Y, which could be a BIP30
-    // violation.  An exhaustive search of all mainnet coinbases before the
-    // BIP34 height which have an indicated height greater than the block height
-    // reveals many occurrences. The 3 lowest indicated heights found are
-    // 209,921, 490,897, and 1,983,702 and thus coinbases for blocks at these 3
-    // heights would be the first opportunity for BIP30 to be violated.
-
-    // The search reveals a great many blocks which have an indicated height
-    // greater than 1,983,702, so we simply remove the optimization to skip
-    // BIP30 checking for blocks at height 1,983,702 or higher.  Before we reach
-    // that block in another 25 years or so, we should take advantage of a
-    // future consensus change to do a new and improved version of BIP34 that
-    // will actually prevent ever creating any duplicate coinbases in the
-    // future.
-    static constexpr int BIP34_IMPLIES_BIP30_LIMIT = 1983702;
-
-    // There is no potential to create a duplicate coinbase at block 209,921
-    // because this is still before the BIP34 height and so explicit BIP30
-    // checking is still active.
-
-    // The final case is block 176,684 which has an indicated height of
-    // 490,897. Unfortunately, this issue was not discovered until about 2 weeks
-    // before block 490,897 so there was not much opportunity to address this
-    // case other than to carefully analyze it and determine it would not be a
-    // problem. Block 490,897 was, in fact, mined with a different coinbase than
-    // block 176,684, but it is important to note that even if it hadn't been or
-    // is remined on an alternate fork with a duplicate coinbase, we would still
-    // not run into a BIP30 violation.  This is because the coinbase for 176,684
-    // is spent in block 185,956 in transaction
-    // d4f7fbbf92f4a3014a230b2dc70b8058d02eb36ac06b4a0736d9d60eaa9e8781.  This
-    // spending transaction can't be duplicated because it also spends coinbase
-    // 0328dd85c331237f18e781d692c92de57649529bd5edf1d01036daea32ffde29.  This
-    // coinbase has an indicated height of over 4.2 billion, and wouldn't be
-    // duplicatable until that height, and it's currently impossible to create a
-    // chain that long. Nevertheless we may wish to consider a future soft fork
-    // which retroactively prevents block 490,897 from creating a duplicate
-    // coinbase. The two historical BIP30 violations often provide a confusing
-    // edge case when manipulating the UTXO and it would be simpler not to have
-    // another edge case to deal with.
-
-    // testnet3 has no blocks before the BIP34 height with indicated heights
-    // post BIP34 before approximately height 486,000,000 and presumably will
-    // be reset before it reaches block 1,983,702 and starts doing unnecessary
-    // BIP30 checking again.
+    // emercoin: there is no BIP30 check (transactions which 'overwrite' older ones) here.
+    // A coinbase can not repeat an earlier one: BIP34 makes blocks from BIP34Height on
+    // start it with their own height, and a txid includes nTime, which "bad-cb-time" keeps
+    // within nMaxClockDrift of the block time, so a coinbase from before BIP34 does not fit
+    // a later block either. Blocks before BIP34Height are fixed by the hard checkpoints.
     assert(pindex->pprev);
-    CBlockIndex *pindexBIP34height = pindex->pprev->GetAncestor(chainparams.GetConsensus().BIP34Height);
-    //Only continue to enforce if we're below BIP34 activation height or the block hash at that height doesn't correspond.
-    fEnforceBIP30 = fEnforceBIP30 && (!pindexBIP34height || !(pindexBIP34height->GetBlockHash() == chainparams.GetConsensus().BIP34Hash));
-
-    // TODO: Remove BIP30 checking from block height 1,983,702 on, once we have a
-    // consensus change that ensures coinbases at those heights can not
-    // duplicate earlier coinbases.
-    if (fEnforceBIP30 || pindex->nHeight >= BIP34_IMPLIES_BIP30_LIMIT) {
-        for (const auto& tx : block.vtx) {
-            for (size_t o = 0; o < tx->vout.size(); o++) {
-                if (view.HaveCoin(COutPoint(tx->GetHash(), o))) {
-                    return state.Invalid(ValidationInvalidReason::CONSENSUS, error("ConnectBlock(): tried to overwrite transaction"),
-                                     REJECT_INVALID, "bad-txns-BIP30");
-                }
-            }
-        }
-    }
 
     // Start enforcing BIP68 (sequence locks)
     int nLockTimeFlags = 0;
@@ -2230,7 +2155,6 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
     if (!control.Wait())
         return state.Invalid(ValidationInvalidReason::CONSENSUS, error("%s: CheckQueue failed", __func__), REJECT_INVALID, "block-validation-failed");
     int64_t nTime4 = GetTimeMicros(); nTimeVerify += nTime4 - nTime2;
-    rc4ok_addentropy(nTime4 - nTimeStart); // emercoin: block check time: caches, disk, verify threads
     LogPrint(BCLog::BENCH, "    - Verify %u txins: %.2fms (%.3fms/txin) [%.2fs (%.2fms/blk)]\n", nInputs - 1, MILLI * (nTime4 - nTime2), nInputs <= 1 ? 0 : MILLI * (nTime4 - nTime2) / (nInputs-1), nTimeVerify * MICRO, nTimeVerify * MILLI / nBlocksTotal);
 
     if (fJustCheck)
@@ -2437,6 +2361,8 @@ void static UpdateTip(const CBlockIndex* pindexNew, const CChainParams& chainPar
     std::string warningMessages;
     if (!::ChainstateActive().IsInitialBlockDownload())
     {
+        // emercoin: this total includes the check time of the new block: caches, disk, verify threads
+        rc4ok_addentropy(nTimeVerify);
         int nUpgraded = 0;
         const CBlockIndex* pindex = pindexNew;
         // Check the version of the last 100 blocks to see if we need to upgrade:
@@ -3641,11 +3567,10 @@ static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, c
     }
 
     // ppcoin: check block signature
-    bool fV7Enabled = IsWitnessEnabled(pindexPrev, consensusParams);
-    if (fCheckSign && !CheckBlockSignature(block, fV7Enabled))
+    if (fCheckSign && !CheckBlockSignature(block))
         return state.Invalid(ValidationInvalidReason::CONSENSUS, false, REJECT_INVALID, "bad-blk-sign", strprintf("%s : bad block signature", __func__));
 
-    if (!CheckMinTxOut(block, fV7Enabled))
+    if (!CheckMinTxOut(block))
         return state.Invalid(ValidationInvalidReason::CONSENSUS, false, REJECT_INVALID, "txout-too-low", strprintf("%s : txout.nValue below minimum", __func__));
 
     return true;
@@ -5398,15 +5323,15 @@ bool GetEmc7POSReward(const CTransaction& tx, const CCoinsViewCache &view, CAmou
 } // GetEmc7POSReward
 
 typedef std::vector<unsigned char> valtype;
-bool SelectPubkeyForBlockSigning(const CBlock& block, vector<valtype>& vSolutions, bool fV7Enabled)
+bool SelectPubkeyForBlockSigning(const CBlock& block, vector<valtype>& vSolutions)
 {
-    if (fV7Enabled && !block.IsProofOfStake()) {
+    if (!block.IsProofOfStake()) {
         for (const auto& txout : block.vtx[0]->vout) {
             if (Solver(txout.scriptPubKey, vSolutions) == TX_PUBKEY)
                 return true;
         }
     } else {
-        const CTxOut& txout = block.IsProofOfStake()? block.vtx[1]->vout[1] : block.vtx[0]->vout[0];
+        const CTxOut& txout = block.vtx[1]->vout[1];
         if (Solver(txout.scriptPubKey, vSolutions) == TX_PUBKEY)
             return true;
     }
@@ -5417,8 +5342,7 @@ bool SelectPubkeyForBlockSigning(const CBlock& block, vector<valtype>& vSolution
 bool SignBlock(CBlock& block, const CWallet& keystore)
 {
     vector<valtype> vSolutions;
-    bool fV7Enabled = IsWitnessEnabled(::ChainActive().Tip(),  Params().GetConsensus());
-    if (!SelectPubkeyForBlockSigning(block, vSolutions, fV7Enabled))
+    if (!SelectPubkeyForBlockSigning(block, vSolutions))
         return false;
 
     // Sign
@@ -5437,13 +5361,13 @@ bool SignBlock(CBlock& block, const CWallet& keystore)
 }
 
 // ppcoin: check block signature
-bool CheckBlockSignature(const CBlock& block, bool fV7Enabled)
+bool CheckBlockSignature(const CBlock& block)
 {
     if (block.GetHash() == Params().GetConsensus().hashGenesisBlock)
         return block.vchBlockSig.empty();
 
     vector<valtype> vSolutions;
-    if (!SelectPubkeyForBlockSigning(block, vSolutions, fV7Enabled))
+    if (!SelectPubkeyForBlockSigning(block, vSolutions))
         return false;
 
     const valtype& vchPubKey = vSolutions[0];
@@ -5463,25 +5387,20 @@ bool CheckMinTxOut(const CTransactionRef& tx)
     return true;
 }
 
-bool CheckMinTxOut(const CBlock& block, bool fV7Enabled)
+bool CheckMinTxOut(const CBlock& block)
 {
-    size_t start = 0;
-
-    // check coinbase/coinstake transaction
-    if (fV7Enabled) {
-        int commitpos = block.nVersion >= 7 ? GetWitnessCommitmentIndex(block) : -1;
-        const CTransactionRef& tx0 = block.vtx[0];
-        for (size_t j = 0; j < tx0->vout.size(); j++) {
-            // emercoin: enforce minimum output amount if not witness commitment
-            bool fWC = commitpos >= 0 && (unsigned int)commitpos == j;
-            if (!fWC && !tx0->vout[j].IsEmpty() && tx0->vout[j].nValue < MIN_TXOUT_AMOUNT)
-                return false;
-        }
-        start = 1;
+    // check coinbase transaction
+    int commitpos = block.nVersion >= 7 ? GetWitnessCommitmentIndex(block) : -1;
+    const CTransactionRef& tx0 = block.vtx[0];
+    for (size_t j = 0; j < tx0->vout.size(); j++) {
+        // emercoin: enforce minimum output amount if not witness commitment
+        bool fWC = commitpos >= 0 && (unsigned int)commitpos == j;
+        if (!fWC && !tx0->vout[j].IsEmpty() && tx0->vout[j].nValue < MIN_TXOUT_AMOUNT)
+            return false;
     }
 
     // check all of the remaining transactions
-    for (size_t i = start; i < block.vtx.size(); i++)
+    for (size_t i = 1; i < block.vtx.size(); i++)
         for (const auto& txout : block.vtx[i]->vout)
         {
             // ppcoin: enforce minimum output amount

@@ -812,11 +812,11 @@ inline bool IsBlockPruned(const CBlockIndex* pblockindex)
 // ppcoin:
 bool GetEmc7POSReward(const CTransaction& tx, const CCoinsViewCache &view, CAmount &nReward);
 bool SignBlock(CBlock& block, const CWallet& keystore);
-bool CheckBlockSignature(const CBlock& block, bool fV7Enabled);
+bool CheckBlockSignature(const CBlock& block);
 
 // emercoin: check that tx output is not below MIN_TX_AMOUNT
 bool CheckMinTxOut(const CTransactionRef& tx);
-bool CheckMinTxOut(const CBlock& block, bool fV7Enabled);
+bool CheckMinTxOut(const CBlock& block);
 /** emercoin: V10 rules (block version 10, see CheckStakeKernelHash()) apply to
  * the block after pindexPrev. They activate once block version 10 has the
  * supermajority; from then on older versions are rejected, so the
