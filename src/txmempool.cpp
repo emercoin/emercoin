@@ -627,6 +627,11 @@ void CTxMemPool::check(const CCoinsViewCache *pcoins) const
             } else {
                 assert(pcoins->HaveCoin(txin.prevout));
             }
+            // emercoin: randpay input is never added to mapNextTx, see addUnchecked()
+            if (txin.prevout.hash == randpaytx) {
+                i++;
+                continue;
+            }
             // Check whether its inputs are marked in mapNextTx.
             auto it3 = mapNextTx.find(txin.prevout);
             assert(it3 != mapNextTx.end());

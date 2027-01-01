@@ -680,10 +680,13 @@ static UniValue combinerawtransaction(const JSONRPCRequest& request)
             coin.out.scriptPubKey :
             GenerateScriptForRandPay(mergedTx.vout[0].scriptPubKey);
 
+        // emercoin: for randpay input, coin.out has an empty script; existing signatures must be checked with prevPubKey
+        const CTxOut prevTxOut(coin.out.nValue, prevPubKey);
+
         // ... and merge in other signatures:
         for (const CMutableTransaction& txv : txVariants) {
             if (txv.vin.size() > i) {
-                sigdata.MergeSignatureData(DataFromTransaction(txv, i, coin.out));
+                sigdata.MergeSignatureData(DataFromTransaction(txv, i, prevTxOut));
             }
         }
         ProduceSignature(DUMMY_SIGNING_PROVIDER, MutableTransactionSignatureCreator(&mergedTx, i, coin.out.nValue, 1), prevPubKey, sigdata);
@@ -1862,7 +1865,7 @@ UniValue randpay_mktx(const JSONRPCRequest& request)
     {
         {"chap",   RPCArg::Type::STR, RPCArg::Optional::NO, "Challenge, received from payee (generated with mkchap on his side)"},
         {"timeout",RPCArg::Type::NUM, RPCArg::Optional::NO, "Locks utxo from being spent in another tx for timeout seconds"},
-        {"flags",  RPCArg::Type::NUM, /* default */ "0", "Flags for TX generation: 0=rp_in/naive 2=p2wpkh/p2pkh 4=sign/unsign"},
+        {"flags",  RPCArg::Type::NUM, /* default */ "0", "Flags for TX generation, unset/set: 1=rp_in/naive 2=p2wpkh/p2pkh 4=sign/unsign"},
     },
     RPCResult{"\"transaction\"      (string) Hex string of the transaction, need send to payee"},
     RPCExamples{
@@ -1961,17 +1964,35 @@ UniValue randpay_accept(const JSONRPCRequest& request)
     if (!EnsureWalletIsAvailable(pwallet, request.fHelp))
         return NullUniValue;
     RPCHelpMan{"randpay_accept",
-    "\nVerifies and submits randpaytx, received from payer\n",
+    "\nVerifies and submits randpaytx, received from payer.\n"
+    "With 4 added to flags, signs the tx with a key from the wallet, if there is no challenge for the payment address.\n"
+    "This is a consent of the address owner to the whole tx, with all its names and other outputs: check it with decoderawtransaction first.\n"
+    "The expected amount for the modes 1 and 2 is taken from the amount argument, or from the challenge if it is not set.\n"
+    "The mode 3 is a dry run: the reply is the same, but nothing is sent, and the challenge and the wallet are not changed.\n"
+    "Do not provide a service after a dry run only: the challenge stays valid, so the payer can use the same tx again.\n",
     {
         {"hexstring", RPCArg::Type::NUM, RPCArg::Optional::NO, "The hex string of the randpay transaction"},
-        {"flags",  RPCArg::Type::NUM, /* default */ "0", "Sending flags: 0=send_always 1=exact_or_more 2=exact_only 3=dont_send"},
+        {"flags",  RPCArg::Type::NUM, /* default */ "0", "Sending mode: 0=send_always 1=exact_or_more 2=exact_only 3=dry_run; add 4 to allow signing with a key from the wallet"},
+        {"amount", RPCArg::Type::AMOUNT, /* default */ "amount of the challenge", "Expected amount, overrides the amount of the challenge. Required for flags 5 and 6, if there is no challenge"},
     },
-    RPCResult{"\n{ \"txid\" : \"abcd..1234\", \"amount\" : 3.141, \"won\" : true, \"flags\" : 3 }\n" },
+    RPCResult{"\n{ \"txid\" : \"abcd..1234\", \"amount\" : 3.141, \"expected\" : 3.141, \"risk\" : 100, \"won\" : true, \"sent\" : true }\n" },
     RPCExamples{
         HelpExampleCli("randpay_accept", "1234...ecec 3") /* + HelpExampleRpc("randpay_accept", "1234...ecec 1000"), */
     }}.Check(request);
 
-    RPCTypeCheck(request.params, {UniValue::VSTR, UniValue::VNUM});
+    RPCTypeCheck(request.params, {UniValue::VSTR, UniValue::VNUM}, true /* fAllowNull */);
+
+    const int nFlags = request.params[1].isNull() ? 0 : request.params[1].get_int();
+    if (nFlags < 0 || nFlags > 7)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid flags, must be 0..7");
+    const int nSendMode = nFlags & 3;
+    const bool fDryRun = nSendMode == 3; // Must not change anything: challenges, wallet, mempool
+    const bool fUseWalletKey = nFlags & 4;
+
+    const bool fAmountSet = !request.params[2].isNull();
+    CAmount expected_amount = fAmountSet ? AmountFromValue(request.params[2]) : 0; // For return, too
+    if (fAmountSet && expected_amount <= 0)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid amount, must be positive");
 
     if (!g_connman)
         throw JSONRPCError(RPC_CLIENT_P2P_DISABLED, "Error: Peer-to-peer functionality missing or disabled");
@@ -2026,8 +2047,6 @@ UniValue randpay_accept(const JSONRPCRequest& request)
     bool fWon  = false;
     bool fSend = false;
     uint32_t nRisk = 0;
-    uint32_t nFlags = request.params[1].isNull() ? 0 : request.params[1].get_int();
-    CAmount expected_amount = 0; // Expected amount, for return
     CTxDestination address;
     txnouttype utxo_type = ExtractDestination(tx->vout[0].scriptPubKey, address);
     CKeyID id;
@@ -2051,6 +2070,30 @@ UniValue randpay_accept(const JSONRPCRequest& request)
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, strprintf("Invalid type of vout[0]: %s. Only p2[w]pkh allowed", GetTxnOutputType(utxo_type)));
     } // switch
 
+    // Sending modes: 0=send_always 1=exact_or_more 2=exact_only 3=dry_run
+    auto is_send_allowed = [&]() {
+        switch(nSendMode) {
+            case 0:  return true;
+            case 1:  return tx->vout[0].nValue >= expected_amount;
+            case 2:  return tx->vout[0].nValue == expected_amount;
+            default: return false;
+        }
+    };
+
+    // Sign randpay-in in mtx
+    auto sign_randpay_in = [&](const SigningProvider& provider) {
+        SignatureData sigdata;
+        const CScript rp_script = GenerateScriptForRandPay(tx->vout[0].scriptPubKey);
+        if (!ProduceSignature(provider, MutableTransactionSignatureCreator(&mtx, rpn, 0, SIGHASH_ALL), rp_script, sigdata))
+            throw JSONRPCError(RPC_WALLET_ERROR, "Cannot ProduceSignature for Randpay");
+        UpdateInput(mtx.vin[rpn], sigdata);
+        ScriptError serror = SCRIPT_ERR_OK;
+        const CTransaction txConst(mtx);
+        if (!VerifyScript(txConst.vin[rpn].scriptSig, rp_script, mtx.nVersion, &txConst.vin[rpn].scriptWitness, STANDARD_SCRIPT_VERIFY_FLAGS,
+                    TransactionSignatureChecker(&txConst, rpn, 0), &serror))
+            throw JSONRPCError(RPC_WALLET_ERROR, strprintf("Failed to verify randpay script: %s", ScriptErrorString(serror)));
+    };
+
     arith_uint256 X = arith_uint256(id.ToString()); // Hash of vout[0]. Must be payaddr0 <= X < payaddr0 + nRisk
     {
         LOCK(cs_RandpayKeysMempool);
@@ -2060,21 +2103,16 @@ UniValue randpay_accept(const JSONRPCRequest& request)
             // We found key range for provided X in vout[0].
             RandpayKeydata &keydata = payaddr_ceil_it->second;
             // We found challenge, so can return correct Risk & expected_amount
-            nRisk           = keydata.nRisk;
-            expected_amount = keydata.nAmount;
+            nRisk = keydata.nRisk;
+            if (!fAmountSet)
+                expected_amount = keydata.nAmount;
             // Maybe, we can sign Randpay UTXO with our key, if sender guess our address
             if(id == keydata.key.GetPubKey().GetID()) {
                 // Payer guess address, we can sign TX with this key
                 // or keep it as is, if it is naive
-                // switch Sending flags: 0=send_always 1=exact_or_more 2=exact_only 3=dont_send
-                switch(nFlags) {
-                    case 0: fSend = true; break;
-                    case 1: fSend = tx->vout[0].nValue >= expected_amount; break;
-                    case 2: fSend = tx->vout[0].nValue == expected_amount; break;
-                    default: break; // 3 or more - don't send
-                } // switch
+                fSend = is_send_allowed();
                 // Add winning privkey/pubkey from rp-key mempool to the wallet
-                if (!pwallet->HaveKey(id)) {
+                if (!fDryRun && !pwallet->HaveKey(id)) {
                     if (!keydata.key.IsValid())
                         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Private key outside allowed range");
                     pwallet->MarkDirty();
@@ -2085,31 +2123,38 @@ UniValue randpay_accept(const JSONRPCRequest& request)
                 }
                 // Sign randpay-in, if not naive
                 if(rpn >= 0) {
-                    SignatureData sigdata;
-                    const CScript rp_script = GenerateScriptForRandPay(tx->vout[0].scriptPubKey);
-                    if (!ProduceSignature(*pwallet, MutableTransactionSignatureCreator(&mtx, rpn, 0, SIGHASH_ALL), rp_script, sigdata))
-                        throw JSONRPCError(RPC_WALLET_ERROR, "Cannot ProduceSignature for Randpay");
-                    UpdateInput(mtx.vin[rpn], sigdata);
-                    ScriptError serror = SCRIPT_ERR_OK;
-                    const CTransaction txConst(mtx);
-                    if (!VerifyScript(txConst.vin[rpn].scriptSig, rp_script, mtx.nVersion, &txConst.vin[rpn].scriptWitness, STANDARD_SCRIPT_VERIFY_FLAGS,
-                                TransactionSignatureChecker(&txConst, rpn, 0), &serror))
-                        throw JSONRPCError(RPC_WALLET_ERROR, strprintf("Failed to verify randpay script: %s", ScriptErrorString(serror)));
+                    FillableSigningProvider keystore; // The key is not in the wallet at dry run
+                    keystore.AddKey(keydata.key);
+                    sign_randpay_in(keystore);
                 }
                 fWon = true;
                 // and malicious payers will avoid paying to this address
             } // payer guess the winning address
             // We anyway cannot reuse this challenge (payment range), because of possible payers collusion
-            RandpayKeysMempool.erase(payaddr_ceil_it); // Remove the challenge, to avoid possible re-accept same TX
+            if (!fDryRun)
+                RandpayKeysMempool.erase(payaddr_ceil_it); // Remove the challenge, to avoid possible re-accept same TX
         } else {
             // We did not found any appropriate challenge (address range) for vout[0].
-            // Thus, we assume - this is pre-signed TX from lightweight client, we must to just submit it.
             // This is analogous to "risk=0" from previous design.
             if (rpn < 0) {
+                // We assume - this is pre-signed TX from lightweight client, we must to just submit it.
                 fWon  = true; // All inputs are signed, TX ready to send
-                fSend = nFlags < 3; // We cannot check amount here, and send always, if allowed
+                // Without the amount argument we cannot check amount here, and send always, if allowed
+                fSend = fAmountSet ? is_send_allowed() : nSendMode < 3;
+            } else if (pwallet->HaveKey(id)) {
+                // Payment to an address of this wallet: own challenge, or repeated accept of a won TX.
+                // The signature is a consent of the address owner to all outputs, e.g. it certifies the names in TX.
+                // So never do it silently: TX comes from outside.
+                if (!fUseWalletKey)
+                    throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Address in the vout[0] does not match any available challenge. Its key is in the wallet: check the transaction and add 4 to flags to sign with this key");
+                if (!fAmountSet && (nSendMode == 1 || nSendMode == 2))
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, "Address in the vout[0] does not match any available challenge, so the expected amount is unknown: set the amount argument");
+                EnsureWalletIsUnlocked(pwallet);
+                sign_randpay_in(*pwallet);
+                fWon  = true;
+                fSend = is_send_allowed();
             } else
-                throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Address in the vout[0] does not match any available challenge, unable to sign randpay-in");
+                throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Address in the vout[0] does not match any available challenge or wallet key, unable to sign randpay-in");
         }
     } // LOCK(cs_RandpayKeysMempool);
 
@@ -2159,7 +2204,7 @@ static const CRPCCommand commands[] =
 #ifdef ENABLE_WALLET
     { "randpay",            "randpay_mkchap",               &randpay_mkchap,            { "amount","risk","timeout"} },
     { "randpay",            "randpay_mktx",                 &randpay_mktx,              { "chap","timeout","flags"} },
-    { "randpay",            "randpay_accept",               randpay_accept,             { "hexstring","flags"} },
+    { "randpay",            "randpay_accept",               randpay_accept,             { "hexstring","flags","amount"} },
 #endif
 };
 // clang-format on

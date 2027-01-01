@@ -627,7 +627,8 @@ static void MutateTxSign(CMutableTransaction& tx, const std::string& flagStr)
             GenerateScriptForRandPay(mergedTx.vout[0].scriptPubKey);
         const CAmount& amount = coin.out.nValue;
 
-        SignatureData sigdata = DataFromTransaction(mergedTx, i, coin.out);
+        // emercoin: for randpay input, coin.out has an empty script; existing signatures must be checked with prevPubKey
+        SignatureData sigdata = DataFromTransaction(mergedTx, i, CTxOut(amount, prevPubKey));
         // Only sign SIGHASH_SINGLE if there's a corresponding output:
         if (!fHashSingle || (i < mergedTx.vout.size()))
             ProduceSignature(keystore, MutableTransactionSignatureCreator(&mergedTx, i, amount, nHashType), prevPubKey, sigdata);

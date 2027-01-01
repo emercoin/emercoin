@@ -158,7 +158,10 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
         const CTxOut &prev = mapInputs.AccessCoin(tx.vin[i].prevout).out;
 
         // get the scriptPubKey corresponding to this input:
-        CScript prevScript = prev.scriptPubKey;
+        // emercoin: the randpay utxo has no script of its own, it is spent with the script of vout[0]
+        CScript prevScript = tx.vin[i].prevout.hash != randpaytx ?
+            prev.scriptPubKey :
+            GenerateScriptForRandPay(tx.vout[0].scriptPubKey);
 
         if (prevScript.IsPayToScriptHash()) {
             std::vector <std::vector<unsigned char> > stack;
