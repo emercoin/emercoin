@@ -161,6 +161,7 @@ BASE_SCRIPTS = [
     'wallet_fixed_fee.py',
     'wallet_segwit_fee.py',
     'feature_pos_minting.py',
+    'feature_randpay.py',
     'feature_v10_activation.py',
     'feature_auxpow.py',
     'feature_emcdns.py',
