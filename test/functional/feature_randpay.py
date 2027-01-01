@@ -7,6 +7,8 @@
 All challenges have risk 1, so the payer always guesses the address.
 
 - randpay_accept signs and sends a winning tx; it relays through nodes with the standard policy.
+- randpay_accept also signs for an address of the wallet without a challenge, and can be repeated
+  for a won tx that was not sent. The expected amount is unknown then, so only flags=0 sends.
 - A tx can also be signed with signrawtransactionwithwallet / signrawtransactionwithkey in any
   order, or separately and merged with combinerawtransaction, and sent by a node without the keys.
 - Signing again by a wallet without the payee's key keeps the signature of the randpay input.
@@ -46,6 +48,14 @@ class RandPayTest(BitcoinTestFramework):
             self.log.info("Payments to %s", "P2PKH" if flags else "P2WPKH")
             self.test_payment(flags)
 
+        self.log.info("A locked wallet does not sign")
+        payer, payee = self.nodes[:2]
+        tx = payer.randpay_mktx(self.own_challenge(payee, False)[1], 1)
+        payee.encryptwallet("pass")
+        assert_raises_rpc_error(-13, "walletpassphrase", payee.randpay_accept, tx, 0)
+        payee.walletpassphrase("pass", 60)
+        assert_equal(payee.randpay_accept(tx, 0)["sent"], True)
+
     def test_payment(self, flags):
         payer, payee, other = self.nodes
 
@@ -84,6 +94,33 @@ class RandPayTest(BitcoinTestFramework):
         self.sync_all()
         for node in self.nodes:
             assert_equal(set(node.getrawmempool()), {accepted["txid"], txid})
+        other.generate(1)
+        self.sync_all()
+        assert_equal(payer.getrawmempool(), [])
+        assert_equal(payee.getreceivedbyaddress(address, 1), 1)
+
+        self.log.info("randpay_accept signs for a wallet address without a challenge")
+        address, challenge = self.own_challenge(payee, flags == FLAG_P2PKH)
+        tx = payer.randpay_mktx(challenge, 1, flags)
+        assert_raises_rpc_error(-5, "does not match any available challenge or wallet key", other.randpay_accept, tx, 0)
+        for accept_flags in (1, 2, 3):
+            accepted = payee.randpay_accept(tx, accept_flags)
+            assert_equal((accepted["won"], accepted["sent"]), (True, False))
+        assert_equal(payee.getrawmempool(), [])
+        accepted = payee.randpay_accept(tx, 0)
+        assert_equal((accepted["won"], accepted["sent"]), (True, True))
+        assert_equal((accepted["risk"], accepted["expected"]), (0, 0))
+
+        self.log.info("randpay_accept can be repeated for a won tx that was not sent")
+        tx = payer.randpay_mktx(payee.randpay_mkchap(1, 1, 600), 1, flags)
+        not_sent = payee.randpay_accept(tx, 3)
+        assert_equal((not_sent["won"], not_sent["sent"], not_sent["risk"]), (True, False, 1))
+        repeated = payee.randpay_accept(tx, 0)
+        assert_equal((repeated["won"], repeated["sent"]), (True, True))
+
+        self.sync_all()
+        for node in self.nodes:
+            assert_equal(set(node.getrawmempool()), {accepted["txid"], repeated["txid"]})
         other.generate(1)
         self.sync_all()
         assert_equal(payer.getrawmempool(), [])
