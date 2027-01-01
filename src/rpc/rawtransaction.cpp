@@ -1865,7 +1865,7 @@ UniValue randpay_mktx(const JSONRPCRequest& request)
     {
         {"chap",   RPCArg::Type::STR, RPCArg::Optional::NO, "Challenge, received from payee (generated with mkchap on his side)"},
         {"timeout",RPCArg::Type::NUM, RPCArg::Optional::NO, "Locks utxo from being spent in another tx for timeout seconds"},
-        {"flags",  RPCArg::Type::NUM, /* default */ "0", "Flags for TX generation: 0=rp_in/naive 2=p2wpkh/p2pkh 4=sign/unsign"},
+        {"flags",  RPCArg::Type::NUM, /* default */ "0", "Flags for TX generation, unset/set: 1=rp_in/naive 2=p2wpkh/p2pkh 4=sign/unsign"},
     },
     RPCResult{"\"transaction\"      (string) Hex string of the transaction, need send to payee"},
     RPCExamples{
@@ -1965,11 +1965,12 @@ UniValue randpay_accept(const JSONRPCRequest& request)
         return NullUniValue;
     RPCHelpMan{"randpay_accept",
     "\nVerifies and submits randpaytx, received from payer.\n"
-    "If there is no challenge for the payment address, but its key is in the wallet, signs the tx with this key.\n"
-    "The expected amount is not known then: risk and expected are 0 in the reply, and the tx is sent with flags=0 only.\n",
+    "With 4 added to flags, signs the tx with a key from the wallet, if there is no challenge for the payment address.\n"
+    "This is a consent of the address owner to the whole tx, with all its names and other outputs: check it with decoderawtransaction first.\n"
+    "The expected amount is not known then: risk and expected are 0 in the reply, and the tx is sent with flags=4 only.\n",
     {
         {"hexstring", RPCArg::Type::NUM, RPCArg::Optional::NO, "The hex string of the randpay transaction"},
-        {"flags",  RPCArg::Type::NUM, /* default */ "0", "Sending flags: 0=send_always 1=exact_or_more 2=exact_only 3=dont_send"},
+        {"flags",  RPCArg::Type::NUM, /* default */ "0", "Sending mode: 0=send_always 1=exact_or_more 2=exact_only 3=dont_send; add 4 to allow signing with a key from the wallet"},
     },
     RPCResult{"\n{ \"txid\" : \"abcd..1234\", \"amount\" : 3.141, \"won\" : true, \"flags\" : 3 }\n" },
     RPCExamples{
@@ -1977,6 +1978,12 @@ UniValue randpay_accept(const JSONRPCRequest& request)
     }}.Check(request);
 
     RPCTypeCheck(request.params, {UniValue::VSTR, UniValue::VNUM});
+
+    const int nFlags = request.params[1].isNull() ? 0 : request.params[1].get_int();
+    if (nFlags < 0 || nFlags > 7)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid flags, must be 0..7");
+    const int nSendMode = nFlags & 3;
+    const bool fUseWalletKey = nFlags & 4;
 
     if (!g_connman)
         throw JSONRPCError(RPC_CLIENT_P2P_DISABLED, "Error: Peer-to-peer functionality missing or disabled");
@@ -2031,7 +2038,6 @@ UniValue randpay_accept(const JSONRPCRequest& request)
     bool fWon  = false;
     bool fSend = false;
     uint32_t nRisk = 0;
-    uint32_t nFlags = request.params[1].isNull() ? 0 : request.params[1].get_int();
     CAmount expected_amount = 0; // Expected amount, for return
     CTxDestination address;
     txnouttype utxo_type = ExtractDestination(tx->vout[0].scriptPubKey, address);
@@ -2086,11 +2092,11 @@ UniValue randpay_accept(const JSONRPCRequest& request)
                 // Payer guess address, we can sign TX with this key
                 // or keep it as is, if it is naive
                 // switch Sending flags: 0=send_always 1=exact_or_more 2=exact_only 3=dont_send
-                switch(nFlags) {
+                switch(nSendMode) {
                     case 0: fSend = true; break;
                     case 1: fSend = tx->vout[0].nValue >= expected_amount; break;
                     case 2: fSend = tx->vout[0].nValue == expected_amount; break;
-                    default: break; // 3 or more - don't send
+                    default: break; // 3 - don't send
                 } // switch
                 // Add winning privkey/pubkey from rp-key mempool to the wallet
                 if (!pwallet->HaveKey(id)) {
@@ -2116,13 +2122,17 @@ UniValue randpay_accept(const JSONRPCRequest& request)
             if (rpn < 0) {
                 // We assume - this is pre-signed TX from lightweight client, we must to just submit it.
                 fWon  = true; // All inputs are signed, TX ready to send
-                fSend = nFlags < 3; // We cannot check amount here, and send always, if allowed
+                fSend = nSendMode < 3; // We cannot check amount here, and send always, if allowed
             } else if (pwallet->HaveKey(id)) {
                 // Payment to an address of this wallet: own challenge, or repeated accept of a won TX.
+                // The signature is a consent of the address owner to all outputs, e.g. it certifies the names in TX.
+                // So never do it silently: TX comes from outside.
+                if (!fUseWalletKey)
+                    throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Address in the vout[0] does not match any available challenge. Its key is in the wallet: check the transaction and add 4 to flags to sign with this key");
                 EnsureWalletIsUnlocked(pwallet);
                 sign_randpay_in();
                 fWon  = true;
-                fSend = nFlags == 0; // Expected amount is unknown, so flags 1 and 2 cannot be satisfied
+                fSend = nSendMode == 0; // Expected amount is unknown, so modes 1 and 2 cannot be satisfied
             } else
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Address in the vout[0] does not match any available challenge or wallet key, unable to sign randpay-in");
         }
