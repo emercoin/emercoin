@@ -1867,7 +1867,7 @@ bool CNamecoinHooks::CheckNameTxForMempool(const CTransactionRef& tx)
 }
 
 
-bool DisconnectNameTx(const CTransactionRef& tx)
+bool DisconnectNameTx(const CTransactionRef& tx, const CDiskTxPos& pos)
 {
     if (tx->nVersion != NAMECOIN_TX_VERSION)
         return false;
@@ -1879,12 +1879,12 @@ bool DisconnectNameTx(const CTransactionRef& tx)
     }
 
     for (const auto& nti : vnti) {
-        DisconnectNameOutput(tx, nti);
+        DisconnectNameOutput(nti, pos);
     }
     return true;
 }
 
-bool DisconnectNameOutput(const CTransactionRef& tx, const NameTxInfo& nti)
+bool DisconnectNameOutput(const NameTxInfo& nti, const CDiskTxPos& pos)
 {
     CNameRecord nameRec;
     if (!pNameDB->ReadName(nti.name, nameRec)) {
@@ -1897,18 +1897,14 @@ bool DisconnectNameOutput(const CTransactionRef& tx, const NameTxInfo& nti)
     if (nameRec.vNameOp.empty())
         return pNameDB->Erase(nti.name); // delete empty record
 
-    CDiskTxPos postx;
-    if (!g_txindex || !g_txindex->FindTxPosition(tx->GetHash(), postx))
-        return error("%s: tx index not found", __func__);  // tx index not found
-
     // check if tx pos matches any known pos in name history (it should only match last tx)
-    if (postx != nameRec.vNameOp.back().txPos) {
+    if (pos != nameRec.vNameOp.back().txPos) {
         bool found = false;
         if (nameRec.vNameOp.size() > 1) {
             for (int i = nameRec.vNameOp.size() - 2; i >= 0; i--) {
                 if (found == true)
                     break;
-                if (postx == nameRec.vNameOp[i].txPos)
+                if (pos == nameRec.vNameOp[i].txPos)
                     found = true;
             }
         }

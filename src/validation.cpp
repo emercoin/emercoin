@@ -1730,9 +1730,18 @@ DisconnectResult CChainState::DisconnectBlock(const CBlock& block, const CBlockI
     }
 
     // emercoin: undo name transactions in reverse order
-    if (fWriteNames)
+    if (fWriteNames) {
+        // Same positions as in ConnectBlock. Don't ask txindex: it is written by another thread and may lag behind.
+        CDiskTxPos pos(pindex->GetBlockPos(), GetSizeOfCompactSize(block.vtx.size()));
+        std::vector<CDiskTxPos> vPos;
+        vPos.reserve(block.vtx.size());
+        for (const auto& tx : block.vtx) {
+            vPos.push_back(pos);
+            pos.nTxOffset += ::GetSerializeSize(*tx, SER_DISK, CLIENT_VERSION);
+        }
         for (int i = block.vtx.size() - 1; i >= 0; i--)
-            DisconnectNameTx(block.vtx[i]);
+            DisconnectNameTx(block.vtx[i], vPos[i]);
+    }
 
     // move best block pointer to prevout block
     view.SetBestBlock(pindex->pprev->GetBlockHash());

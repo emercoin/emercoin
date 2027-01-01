@@ -19,6 +19,8 @@
   not accepted, mempool; the value can be saved to a file.
 - A reorg that disconnects name_new restores the previous life of the name with its exact expiry,
   also when -nameindexchainsize has already cut off the beginning of that life.
+- A block disconnected right after it was connected, before the txindex thread has seen it, takes
+  its name operations back.
 """
 
 import os
@@ -290,6 +292,29 @@ class NamesTest(BitcoinTestFramework):
         node1.reconsiderblock(delete_block)
         self.sync_blocks()
         assert_equal(node1.name_show("test:cut2"), new)
+
+        self.test_immediate_reorg()
+
+    def test_immediate_reorg(self):
+        node0 = self.nodes[0]
+        self.log.info("Reorg right after a block is connected, txindex may lag behind")
+        node0.name_new("test:race", "v", 1)
+        self.mine(node0)
+        address = node0.getnewaddress()
+        for i in range(40):
+            old = node0.name_show("test:race")
+            node0.name_update("test:race", "a%d" % i, 1)
+            block = node0.generate(1)[0]
+            node0.syncwithvalidationinterfacequeue()
+            node0.name_update("test:race", "b%d" % i, 1)
+            # one batch: no round trip between the two calls
+            node0.batch([node0.generatetoaddress.get_request(1, address), node0.invalidateblock.get_request(block)])
+            assert_equal(node0.name_show("test:race"), old)
+            node0.reconsiderblock(block)
+            node0.syncwithvalidationinterfacequeue()
+            assert_equal(node0.name_show("test:race")["value"], "b%d" % i)
+        self.sync_all()
+        self.assert_name("test:race", value="b39")
 
     def make_life(self, name):
         """name_new and two updates in separate blocks, 1 + 2 + 3 days."""
