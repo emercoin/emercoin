@@ -177,7 +177,8 @@ class RandPayTest(BitcoinTestFramework):
             return CScript(hex_str_to_bytes(node.getaddressinfo(address)["scriptPubKey"]))
 
         issuer_address = issuer.getnewaddress()
-        own_script = script(payer, payer.getnewaddress())
+        owner_address = payer.getnewaddress()
+        own_script = script(payer, owner_address)
         names = ["cert:1", "cert:2", "cert:3"]
         utxo = next(u for u in payer.listunspent() if u["amount"] > 100)
         tx = CTransaction()
@@ -205,7 +206,7 @@ class RandPayTest(BitcoinTestFramework):
         self.sync_all()
         for name in names:
             show = other.name_show(name)
-            assert_equal((show["value"], show["txid"]), ("diploma", accepted["txid"]))
+            assert_equal((show["value"], show["txid"], show["address"]), ("diploma", accepted["txid"], owner_address))
 
     def test_amount(self):
         payer, payee, other = self.nodes
