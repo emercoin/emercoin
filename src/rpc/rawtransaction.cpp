@@ -680,10 +680,13 @@ static UniValue combinerawtransaction(const JSONRPCRequest& request)
             coin.out.scriptPubKey :
             GenerateScriptForRandPay(mergedTx.vout[0].scriptPubKey);
 
+        // emercoin: for randpay input, coin.out has an empty script; existing signatures must be checked with prevPubKey
+        const CTxOut prevTxOut(coin.out.nValue, prevPubKey);
+
         // ... and merge in other signatures:
         for (const CMutableTransaction& txv : txVariants) {
             if (txv.vin.size() > i) {
-                sigdata.MergeSignatureData(DataFromTransaction(txv, i, coin.out));
+                sigdata.MergeSignatureData(DataFromTransaction(txv, i, prevTxOut));
             }
         }
         ProduceSignature(DUMMY_SIGNING_PROVIDER, MutableTransactionSignatureCreator(&mergedTx, i, coin.out.nValue, 1), prevPubKey, sigdata);

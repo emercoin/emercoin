@@ -287,7 +287,8 @@ UniValue SignTransaction(CMutableTransaction& mtx, const SigningProvider* keysto
             GenerateScriptForRandPay(mtx.vout[0].scriptPubKey);
         const CAmount& amount = coin->second.out.nValue;
 
-        SignatureData sigdata = DataFromTransaction(mtx, i, coin->second.out);
+        // emercoin: for randpay input, coin.out has an empty script; existing signatures must be checked with prevPubKey
+        SignatureData sigdata = DataFromTransaction(mtx, i, CTxOut(amount, prevPubKey));
         // Only sign SIGHASH_SINGLE if there's a corresponding output:
         if (!fHashSingle || (i < mtx.vout.size())) {
             ProduceSignature(*keystore, MutableTransactionSignatureCreator(&mtx, i, amount, nHashType), prevPubKey, sigdata);
