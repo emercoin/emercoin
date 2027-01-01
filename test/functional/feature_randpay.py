@@ -9,6 +9,8 @@ All challenges have risk 1, so the payer always guesses the address.
 - randpay_accept signs and sends a winning tx; it relays through nodes with the standard policy.
 - randpay_accept with 4 in flags also signs for an address of the wallet without a challenge, and
   can be repeated for a won tx that was not sent. Without 4 it refuses.
+- Mode 3 of randpay_accept is a dry run: it can be repeated, and changes neither the challenge
+  nor the wallet.
 - The amount argument of randpay_accept overrides the amount of the challenge in the modes "exact
   or more" and "exact only"; without a challenge these modes require it.
 - The signature of the randpay input certifies the names in the tx: nobody else can make it, and
@@ -29,7 +31,7 @@ LOCK_TIME = 600  # randpay_mktx: keep the coins of one tx from being used in the
 RANDPAY_TXID = "ec" * 32
 FLAG_P2PKH = 2
 FLAG_UNSIGNED = 4
-EXACT_OR_MORE, EXACT_ONLY, DONT_SEND = 1, 2, 3
+EXACT_OR_MORE, EXACT_ONLY, DRY_RUN = 1, 2, 3
 ACCEPT_WALLET_KEY = 4
 
 
@@ -127,7 +129,7 @@ class RandPayTest(BitcoinTestFramework):
             assert_raises_rpc_error(-5, "add 4 to flags", payee.randpay_accept, tx, mode)
         for mode in (EXACT_OR_MORE, EXACT_ONLY):
             assert_raises_rpc_error(-8, "set the amount argument", payee.randpay_accept, tx, ACCEPT_WALLET_KEY + mode)
-        for mode, amount in ((EXACT_OR_MORE, 1.1), (EXACT_ONLY, 0.9), (EXACT_ONLY, 1.1), (DONT_SEND, None), (DONT_SEND, 1)):
+        for mode, amount in ((EXACT_OR_MORE, 1.1), (EXACT_ONLY, 0.9), (EXACT_ONLY, 1.1), (DRY_RUN, None), (DRY_RUN, 1)):
             accepted = payee.randpay_accept(tx, ACCEPT_WALLET_KEY + mode, amount)
             assert_equal((accepted["won"], accepted["sent"], accepted["amount"]), (True, False, 1))
             assert_equal(float(accepted["expected"]), amount or 0)
@@ -136,16 +138,32 @@ class RandPayTest(BitcoinTestFramework):
         assert_equal((accepted["won"], accepted["sent"]), (True, True))
         assert_equal((accepted["risk"], accepted["expected"]), (0, 0))
 
+        self.log.info("Dry run")
+        tx = payer.randpay_mktx(payee.randpay_mkchap(1, 1, 600), LOCK_TIME, flags)
+        pay_address = other.decoderawtransaction(tx)["vout"][0]["scriptPubKey"]["addresses"][0]
+        for _ in range(2):
+            dry = payee.randpay_accept(tx, DRY_RUN)
+            assert_equal((dry["won"], dry["sent"], dry["risk"], dry["expected"]), (True, False, 1, 1))
+            assert_equal(payee.getaddressinfo(pay_address)["ismine"], False)
+        real = payee.randpay_accept(tx, EXACT_ONLY)
+        assert_equal(real, dict(dry, sent=True))
+        assert_equal(payee.getaddressinfo(pay_address)["ismine"], True)
+
+        lost = payer.randpay_mktx(payee.randpay_mkchap(1, 1000000, 600), LOCK_TIME, flags)
+        for mode in (DRY_RUN, DRY_RUN, 0):
+            assert_equal(payee.randpay_accept(lost, mode)["won"], False)
+        assert_raises_rpc_error(-5, "does not match any available challenge", payee.randpay_accept, lost, DRY_RUN)
+
         self.log.info("randpay_accept can be repeated for a won tx that was not sent")
         tx = payer.randpay_mktx(payee.randpay_mkchap(1, 1, 600), LOCK_TIME, flags)
-        not_sent = payee.randpay_accept(tx, 3)
+        not_sent = payee.randpay_accept(tx, EXACT_OR_MORE, 2)
         assert_equal((not_sent["won"], not_sent["sent"], not_sent["risk"]), (True, False, 1))
         repeated = payee.randpay_accept(tx, ACCEPT_WALLET_KEY)
         assert_equal((repeated["won"], repeated["sent"]), (True, True))
 
         self.sync_all()
         for node in self.nodes:
-            assert_equal(set(node.getrawmempool()), {accepted["txid"], repeated["txid"]})
+            assert_equal(set(node.getrawmempool()), {accepted["txid"], real["txid"], repeated["txid"]})
         other.generate(1)
         self.sync_all()
         assert_equal(payer.getrawmempool(), [])
@@ -214,7 +232,7 @@ class RandPayTest(BitcoinTestFramework):
         self.log.info("A notary signs with the wallet key if the fee is paid")
         for mode, amount in ((EXACT_OR_MORE, 1), (EXACT_ONLY, 1)):
             tx = payer.randpay_mktx(self.own_challenge(payee, False)[1], LOCK_TIME)
-            check(tx, ACCEPT_WALLET_KEY + DONT_SEND, None, 0, False)
+            check(tx, ACCEPT_WALLET_KEY + DRY_RUN, None, 0, False)
             check(tx, ACCEPT_WALLET_KEY + mode, 2, 2, False)
             check(tx, ACCEPT_WALLET_KEY + mode, amount, amount, True)
 
