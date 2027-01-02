@@ -154,7 +154,6 @@ BITCOIN_QT_H = \
   qt/ValidatorToLabel.h \
   qt/EmailLineEdit.h \
   qt/EmailValidator.h \
-  qt/RandPayRequest.h \
   qt/NameValueLineEdits.h \
   qt/SelectableLineEdit.h \
   qt/SelectableTextEdit.h \
@@ -358,7 +357,6 @@ BITCOIN_QT_WALLET_CPP = \
   qt/ValidatorToLabel.cpp \
   qt/EmailLineEdit.cpp \
   qt/EmailValidator.cpp \
-  qt/RandPayRequest.cpp \
   qt/NameValueLineEdits.cpp \
   qt/SelectableLineEdit.cpp \
   qt/SelectableTextEdit.cpp \

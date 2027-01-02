@@ -21,10 +21,6 @@ class ConfigFile: public QFile {
 		QString rpcuser()const;
 		QString rpcpassword()const;
 		QString debug()const;
-		int randPayTimeout()const;
-		double randPayMaxAmount()const;
-		double randPayMaxPayment()const;
-		bool randPaySubmit()const;
 
 		void setServer(bool b);
 		void setListen(bool b);

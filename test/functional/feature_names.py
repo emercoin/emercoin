@@ -43,8 +43,11 @@ OP_NAME_NEW, OP_NAME_UPDATE, OP_NAME_DELETE = 1, 2, 3
 def name_script(op, name, value, dest_script, days=1):
     """Name output script (createNameScript in namecoin.cpp), value of one chunk."""
     if op == OP_NAME_DELETE:
-        return CScript([op, OP_DROP, name, OP_DROP]) + dest_script
-    return CScript([op, OP_DROP, name, bytes([days]), OP_2DROP, value, OP_DROP]) + dest_script
+        prefix = CScript([op, OP_DROP, name, OP_DROP])
+    else:
+        prefix = CScript([op, OP_DROP, name, bytes([days]), OP_2DROP, value, OP_DROP])
+    # CScript + bytes would push dest_script as data instead of appending it
+    return CScript(bytes(prefix) + bytes(dest_script))
 MAX_NAME_LENGTH = 512
 MAX_VALUE_LENGTH = 20 * 1024
 

@@ -69,8 +69,7 @@ const QStringList historyFilter = QStringList()
     << "signrawtransactionwithkey"
     << "walletpassphrase"
     << "walletpassphrasechange"
-    << "encryptwallet"
-    << "sendrandpaytx";
+    << "encryptwallet";
 
 }
 
